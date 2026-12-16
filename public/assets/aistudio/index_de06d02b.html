@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TASKRIS - Trợ lý lập lịch thông minh</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #e2e8f0; }
+    /* Ẩn thanh cuộn nhưng vẫn cho phép cuộn mượt trong khung điện thoại */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-2 sm:p-6">
+
+  <!-- KHUNG ĐIỆN THOẠI MOBILE APP (390x844) -->
+  <div class="relative w-full max-w-[390px] h-[844px] bg-[#f8fafc] rounded-[42px] shadow-2xl border-[10px] border-slate-900 overflow-hidden flex flex-col">
+    
+    <!-- Dynamic Island & Status Bar -->
+    <div class="bg-white px-6 pt-3 pb-2 flex items-center justify-between text-xs font-semibold text-slate-800 select-none shrink-0">
+      <span id="sim-clock">10:45</span>
+      <div class="w-24 h-6 bg-slate-900 rounded-full"></div>
+      <div class="flex items-center gap-1.5">
+        <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+        <i data-lucide="battery-full" class="w-4 h-4"></i>
+      </div>
+    </div>
+
+    <!-- Thanh công cụ giả lập thời gian (Giúp demo thông báo & cuối ngày) -->
+    <div class="bg-slate-100 px-4 py-1.5 flex items-center justify-between border-b border-slate-200 text-[11px] shrink-0">
+      <span class="text-slate-500 font-medium">Giả lập giờ:</span>
+      <div class="flex gap-1">
+        <button onclick="setSimTime('10:45')" class="px-2 py-0.5 rounded bg-white border border-slate-300 hover:bg-blue-50 text-slate-700 font-medium">10:45</button>
+        <button onclick="setSimTime('21:30')" class="px-2 py-0.5 rounded bg-white border border-slate-300 hover:bg-blue-50 text-slate-700 font-medium">21:30</button>
+        <button onclick="setSimTime('22:00')" class="px-2 py-0.5 rounded bg-slate-800 text-white font-medium">22:00</button>
+      </div>
+    </div>
+
+    <!-- Header của từng màn hình -->
+    <header class="bg-white px-5 py-3 flex items-center justify-between border-b border-slate-100 shrink-0">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-sm">T</div>
+        <h1 id="header-title" class="text-lg font-bold text-slate-900">Hôm nay</h1>
+      </div>
+      <span id="c-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100">C = 1.00</span>
+    </header>
+
+    <!-- NỘI DUNG CHÍNH (4 MÀN HÌNH) -->
+    <main class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-4">
+
+      <!-- ==================== MÀN HÌNH 1: HÔM NAY ==================== -->
+      <section id="tab-today" class="space-y-4">
+        <!-- Banner Cảnh báo / Thông báo trực tiếp -->
+        <div id="live-banner" class="p-3.5 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3 transition-all">
+          <div class="p-1.5 bg-red-100 text-red-600 rounded-xl shrink-0 mt-0.5">
+            <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+          </div>
+          <div class="flex-1">
+            <div class="flex items-center justify-between">
+              <span id="banner-title" class="text-xs font-bold text-red-700">Cảnh báo</span>
+              <span id="banner-time" class="text-[11px] font-semibold text-red-500">10:45</span>
+            </div>
+            <p id="banner-desc" class="text-xs text-red-600 mt-0.5 leading-relaxed">
+              Có 1 việc quá hạn: Nộp bài tập Tư duy tính toán (ưu tiên xử lý ngay).
+            </p>
+          </div>
+        </div>
+
+        <!-- Thời gian biểu -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-sm font-bold text-slate-800">Thời gian biểu</h2>
+            <span id="free-time-label" class="text-[11px] text-slate-500">Lịch 3 lớp tự động</span>
+          </div>
+          <div id="timeline-list" class="space-y-2.5">
+            <!-- Render bằng JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MÀN HÌNH 2: CÔNG VIỆC ==================== -->
+      <section id="tab-tasks" class="hidden space-y-4">
+        <!-- Box Thêm việc -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
+          <h2 class="text-sm font-bold text-slate-800">Thêm việc</h2>
+          <div class="flex gap-2">
+            <input id="task-input" type="text" placeholder="Vd: Lab Hệ thống máy tính..." 
+              class="flex-1 text-xs px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-blue-500 bg-slate-50"
+              onkeydown="if(event.key==='Enter') addTaskFromInput()" />
+            <button onclick="addTaskFromInput()" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shrink-0 shadow-sm transition">
+              + Thêm
+            </button>
+          </div>
+          <div class="text-[11px] text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">
+            Mặc định nếu không rõ: <span class="font-semibold text-slate-700">D = 30p · I = 3 · E = 2 · U = 2</span>
+          </div>
+
+          <!-- Mẫu thông minh 1 chạm -->
+          <div>
+            <p class="text-[11px] font-medium text-slate-500 mb-2">Mẫu thông minh 1 chạm:</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="quickAdd('Lab Hệ thống máy tính', 90, 5, 5, 4)" class="text-left text-xs px-3 py-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200/80 text-slate-700 font-medium truncate">
+                Lab Hệ thống máy tính
+              </button>
+              <button onclick="quickAdd('Giải toán rời rạc', 60, 4, 5, 4)" class="text-left text-xs px-3 py-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200/80 text-slate-700 font-medium truncate">
+                Giải toán rời rạc
+              </button>
+              <button onclick="quickAdd('Đọc sách', 45, 2, 1, 2)" class="text-left text-xs px-3 py-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200/80 text-slate-700 font-medium truncate">
+                Đọc sách
+              </button>
+              <button onclick="quickAdd('Báo cáo Thực tập', 90, 5, 4, 4)" class="text-left text-xs px-3 py-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200/80 text-slate-700 font-medium truncate">
+                Báo cáo Thực tập
+              </button>
+            </div>
+          </div>
+
+          <!-- Tùy chỉnh nâng cao -->
+          <details class="text-xs text-slate-600 pt-1">
+            <summary class="cursor-pointer font-medium text-slate-500 hover:text-blue-600 select-none">Tùy chỉnh nâng cao (không bắt buộc)</summary>
+            <div class="grid grid-cols-2 gap-2 mt-2.5 pt-2.5 border-t border-slate-100">
+              <div>
+                <label class="text-[10px] text-slate-400 block">Thời lượng D (phút)</label>
+                <input id="adv-d" type="number" value="60" min="15" step="15" class="w-full mt-0.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block">Độ quan trọng I (1-5)</label>
+                <input id="adv-i" type="number" value="4" min="1" max="5" class="w-full mt-0.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block">Năng lượng E (1-5)</label>
+                <input id="adv-e" type="number" value="3" min="1" max="5" class="w-full mt-0.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block">Khẩn cấp U (1-5)</label>
+                <input id="adv-u" type="number" value="3" min="1" max="5" class="w-full mt-0.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs">
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Cảnh báo Chế độ Sinh tồn (Chỉ hiện khi nợ > 120p) -->
+        <div id="survival-alert" class="hidden p-3.5 rounded-2xl bg-red-600 text-white space-y-2 shadow-md">
+          <div class="flex items-center gap-2 font-bold text-xs">
+            <i data-lucide="flame" class="w-4 h-4"></i>
+            <span>CHẾ ĐỘ SINH TỒN: Nợ vượt 120 phút!</span>
+          </div>
+          <p id="survival-desc" class="text-[11px] text-red-100 leading-relaxed"></p>
+        </div>
+
+        <!-- Hàng đợi ưu tiên -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-slate-800">Hàng đợi ưu tiên</h2>
+            <span id="queue-count" class="text-xs text-slate-500 font-medium">3 việc</span>
+          </div>
+          <div id="priority-queue-list" class="space-y-2.5">
+            <!-- Render bằng JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MÀN HÌNH 3: TỔNG KẾT ==================== -->
+      <section id="tab-summary" class="hidden space-y-4">
+        <!-- Thẻ đen đầu trang -->
+        <div class="bg-[#0f172a] text-white p-5 rounded-2xl shadow-md space-y-4">
+          <div class="flex items-start justify-between">
+            <div>
+              <p class="text-[11px] text-slate-400">Báo cáo hiệu suất cuối ngày</p>
+              <h2 class="text-base font-bold mt-0.5">Tổng kết & Tự hiệu chỉnh</h2>
+            </div>
+            <div id="sum-ring" class="w-10 h-10 rounded-full border-4 border-slate-700 flex items-center justify-center text-[10px] font-bold text-blue-400">
+              0%
+            </div>
+          </div>
+          <div class="grid grid-cols-3 pt-2 border-t border-slate-800 text-center">
+            <div>
+              <p id="sum-done-ratio" class="text-lg font-bold">0/3</p>
+              <p class="text-[11px] text-slate-400">Hoàn thành</p>
+            </div>
+            <div>
+              <p id="sum-focus-mins" class="text-lg font-bold">0p</p>
+              <p class="text-[11px] text-slate-400">Tập trung</p>
+            </div>
+            <div>
+              <p id="sum-deferred-count" class="text-lg font-bold text-emerald-400">0</p>
+              <p class="text-[11px] text-slate-400">Bị dời</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tỷ lệ hoàn thành -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+          <h3 class="text-xs font-bold text-slate-800">Tỷ lệ hoàn thành</h3>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <span id="bar-done-label" class="text-slate-600">Đã hoàn thành (0 việc)</span>
+              <span id="bar-done-pct" class="font-semibold text-slate-800">0%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div id="bar-done-fill" class="h-full bg-blue-600 rounded-full transition-all" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <span id="bar-def-label" class="text-slate-600">Dời sang ngày mai (0 việc · 0p)</span>
+              <span id="bar-def-pct" class="font-semibold text-slate-800">0%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div id="bar-def-fill" class="h-full bg-amber-500 rounded-full transition-all" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mức độ sử dụng Năng lượng (E) -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+          <h3 class="text-xs font-bold text-slate-800">Mức độ sử dụng Năng lượng (E)</h3>
+          <div class="space-y-2.5 text-xs">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-600">Sáng (08h–12h)</span>
+                <span id="energy-morning" class="font-bold text-slate-800">9 điểm E</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div id="energy-morning-bar" class="h-full bg-blue-600 rounded-full" style="width: 75%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-600">Chiều (13h–18h)</span>
+                <span id="energy-afternoon" class="font-bold text-slate-800">0 điểm E</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div id="energy-afternoon-bar" class="h-full bg-blue-600 rounded-full" style="width: 0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-600">Tối (sau 18h · Gate 21h)</span>
+                <span id="energy-evening" class="font-bold text-slate-800">0 điểm E</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div id="energy-evening-bar" class="h-full bg-blue-600 rounded-full" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Biến động Hệ số cá nhân (C) -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-800">Biến động Hệ số cá nhân (C)</h3>
+            <span id="c-diff" class="text-xs font-bold text-blue-600">1.00 (+0.00)</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-500">
+            <span>08:00 · Khởi tạo đầu ngày</span>
+            <span id="c-history" class="font-semibold text-slate-700">1.00 → 1.00</span>
+          </div>
+        </div>
+
+        <!-- Gợi ý AI & Lên kế hoạch ngày mai (Chờ tích hợp API Key ở Giai đoạn 3) -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+          <div class="flex items-center gap-2 text-xs font-bold text-slate-800">
+            <i data-lucide="sparkles" class="w-4 h-4 text-blue-600"></i>
+            <span>Gợi ý AI & Lên kế hoạch ngày mai</span>
+          </div>
+          <button onclick="runAIAnalysisPlaceholder()" class="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition">
+            Phân tích và Lên kế hoạch ngày mai bằng AI
+          </button>
+          <div id="ai-output-box" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+            <!-- Kết quả AI sẽ hiển thị tại đây -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MÀN HÌNH 4: THIẾT LẬP ==================== -->
+      <section id="tab-settings" class="hidden space-y-4">
+        <!-- Tham số hệ thống -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3.5">
+          <h2 class="text-sm font-bold text-slate-800">Tham số</h2>
+          
+          <div class="flex items-center justify-between py-1 border-b border-slate-100">
+            <span class="text-xs text-slate-600">Hệ số hiệu chỉnh cá nhân (C)</span>
+            <div class="flex items-center gap-2">
+              <span id="settings-c-val" class="text-xs font-bold text-blue-600">1.00</span>
+              <button onclick="resetC()" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-lg">
+                Reset 1.0
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between py-1 border-b border-slate-100">
+            <span class="text-xs text-slate-600">Ngưỡng Van an toàn (DEBT_LIMIT)</span>
+            <span class="text-xs font-bold text-slate-800">120 phút</span>
+          </div>
+
+          <div class="flex items-center justify-between py-1 border-b border-slate-100">
+            <span class="text-xs text-slate-600">Energy-Gate buổi tối</span>
+            <button id="toggle-gate-btn" onclick="toggleGate()" class="text-xs font-bold text-emerald-600">Bật (21:00)</button>
+          </div>
+
+          <div class="flex items-center justify-between py-1">
+            <span class="text-xs text-slate-600">Âm thanh nhắc việc</span>
+            <input id="sound-checkbox" type="checkbox" checked class="w-4 h-4 accent-blue-600 rounded">
+          </div>
+        </div>
+
+        <!-- Ô nhập Gemini API Key (Chuẩn bị sẵn cho Giai đoạn 3) -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-800">Cấu hình Gemini API Key</h2>
+            <span id="key-status" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-500">Chưa lưu</span>
+          </div>
+          <div class="flex gap-2">
+            <input id="api-key-input" type="password" placeholder="Dán API Key (AIzaSy...) vào đây" 
+              class="flex-1 text-xs px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:border-blue-500">
+            <button onclick="saveApiKey()" class="px-3.5 py-2 bg-slate-800 text-white text-xs font-semibold rounded-xl">Lưu</button>
+          </div>
+          <p class="text-[10px] text-slate-400">Key được lưu cục bộ trên trình duyệt (localStorage), an toàn khi đẩy code lên GitHub.</p>
+        </div>
+
+        <!-- Lịch học cố định (Lớp 1 & Lớp 2) -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-800">Lịch học cố định</h2>
+            <button onclick="addEmergencyEvent()" class="text-xs font-semibold text-blue-600 hover:underline">+ Việc đột xuất</button>
+          </div>
+          <div id="fixed-events-list" class="space-y-2.5">
+            <!-- Render bằng JS -->
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- POPUP MICRO-FEEDBACK (Khi bấm nút "Xong" trên việc) -->
+    <div id="feedback-modal" class="hidden absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] flex items-end justify-center p-4 z-50">
+      <div class="bg-white w-full rounded-3xl p-5 space-y-3.5 shadow-xl animate-bounce-short">
+        <div class="text-center">
+          <h3 class="text-sm font-bold text-slate-900">Phản hồi tiến độ công việc</h3>
+          <p id="modal-task-name" class="text-xs text-slate-500 mt-1">Hoàn thiện báo cáo thực tập</p>
+        </div>
+        <div class="space-y-2">
+          <button onclick="submitFeedback('exact')" class="w-full py-2.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-xs border border-emerald-200 flex items-center justify-between">
+            <span>Xong đúng giờ</span>
+            <span class="text-[11px] opacity-80">Giữ nguyên C</span>
+          </button>
+          <button onclick="submitFeedback('early')" class="w-full py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs border border-blue-200 flex items-center justify-between">
+            <span>Xong sớm (Pull-forward)</span>
+            <span class="text-[11px] opacity-80">C × 0.9</span>
+          </button>
+          <button onclick="submitFeedback('late')" class="w-full py-2.5 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 font-semibold text-xs border border-amber-200 flex items-center justify-between">
+            <span>Chưa xong (Cần thêm 30p)</span>
+            <span class="text-[11px] opacity-80">C × 1.25 & Dồn lịch</span>
+          </button>
+        </div>
+        <button onclick="closeFeedbackModal()" class="w-full py-2 text-xs text-slate-400 font-medium">Đóng</button>
+      </div>
+    </div>
+
+    <!-- BOTTOM NAVIGATION BAR (4 TAB) -->
+    <nav class="bg-white border-t border-slate-200 px-4 py-2 flex items-center justify-around shrink-0 select-none">
+      <button onclick="switchTab('today')" id="nav-today" class="nav-btn flex flex-col items-center gap-1 text-blue-600">
+        <i data-lucide="calendar" class="w-5 h-5"></i>
+        <span class="text-[10px] font-semibold">Hôm nay</span>
+      </button>
+      <button onclick="switchTab('tasks')" id="nav-tasks" class="nav-btn flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600">
+        <i data-lucide="list-todo" class="w-5 h-5"></i>
+        <span class="text-[10px] font-medium">Công việc</span>
+      </button>
+      <button onclick="switchTab('summary')" id="nav-summary" class="nav-btn flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600">
+        <i data-lucide="bar-chart-2" class="w-5 h-5"></i>
+        <span class="text-[10px] font-medium">Tổng kết</span>
+      </button>
+      <button onclick="switchTab('settings')" id="nav-settings" class="nav-btn flex flex-col items-center gap-1 text-slate-400 hover:text-slate-600">
+        <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+        <span class="text-[10px] font-medium">Thiết lập</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- LÕI THUẬT TOÁN TASKRIS -->
+  <script>
+    // 1. Trạng thái hệ thống & Dữ liệu mẫu khớp với báo cáo
+    let state = {
+      simTime: '10:45',
+      C: 1.00,
+      initialC: 1.00,
+      energyGateEnabled: true,
+      selectedTaskId: null,
+      fixedEvents: [
+        { id: 'f1', name: 'Lập trình web', start: 11*60, end: 12*60 + 30, location: 'Phòng B203', cancelled: false },
+        { id: 'f2', name: 'Họp nhóm đồ án', start: 16*60, end: 17*60, location: 'Google Meet', cancelled: false }
+      ],
+      tasks: [
+        { id: 't1', name: 'Nộp bài tập Tư duy tính toán', D: 60, I: 5, U: 5, E: 4, overdue: true, done: false },
+        { id: 't2', name: 'Hoàn thiện báo cáo thực tập', D: 90, I: 5, U: 4, E: 4, overdue: false, done: false },
+        { id: 't3', name: 'Check email', D: 30, I: 2, U: 3, E: 1, overdue: false, done: false }
+      ]
+    };
+
+    // Tiện ích định dạng phút <-> HH:MM
+    function minsToTime(mins) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+    function timeToMins(str) {
+      const [h, m] = str.split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    // 2. Hàm suy luận thông số từ tên công việc (Abstraction & Pattern Recognition)
+    function inferTaskAttributes(name) {
+      const lower = name.toLowerCase();
+      if (lower.includes('lab') || lower.includes('code') || lower.includes('lập trình')) return { D: 90, I: 5, E: 5, U: 4 };
+      if (lower.includes('báo cáo') || lower.includes('đồ án') || lower.includes('thi')) return { D: 90, I: 5, E: 4, U: 4 };
+      if (lower.includes('toán') || lower.includes('ôn')) return { D: 60, I: 4, E: 5, U: 3 };
+      if (lower.includes('email') || lower.includes('đọc')) return { D: 30, I: 2, E: 1, U: 2 };
+      // Giá trị mặc định (Default Fallbacks)
+      return { D: 30, I: 3, E: 2, U: 2 };
+    }
+
+    // 3. Tính điểm ưu tiên Weighted Sum Model: P = 0.40*I + 0.45*U + 0.15*(6 - E)
+    function calcPriority(task, penalty = 0) {
+      const effectiveE = Math.min(5, task.E + penalty);
+      let score = 0.40 * task.I + 0.45 * task.U + 0.15 * (6 - effectiveE);
+      if (task.overdue) score += 2.0; // Ưu tiên cao nhất cho việc quá hạn
+      return Number(score.toFixed(2));
+    }
+
+    // 4. Bộ xếp lịch đa tầng 3 lớp + Greedy + Energy-Gate + Cascading Shift
+    function computeSchedule() {
+      const activeFixed = state.fixedEvents.filter(f => !f.cancelled).sort((a, b) => a.start - b.start);
+      const pendingTasks = state.tasks.filter(t => !t.done);
+      
+      // Sắp xếp hàng đợi theo điểm ưu tiên P giảm dần
+      let prevHeavy = false;
+      pendingTasks.forEach(t => {
+        const penalty = (prevHeavy && t.E >= 4) ? 1 : 0;
+        t.P = calcPriority(t, penalty);
+        t.realD = Math.max(30, Math.round((t.D * state.C) / 15) * 15); // Làm tròn bội 15p, tối thiểu MIN_CHUNK = 30p
+        prevHeavy = (t.E >= 4);
+      });
+      pendingTasks.sort((a, b) => b.P - a.P);
+
+      // Tạo các khe thời gian trống trong ngày (từ 08:00 = 480p đến 22:30 = 1350p)
+      let cursor = 8 * 60;
+      const dayEnd = 22 * 60 + 30;
+      let freeSlots = [];
+
+      activeFixed.forEach(f => {
+        if (f.start > cursor) freeSlots.push({ start: cursor, end: f.start });
+        cursor = Math.max(cursor, f.end);
+      });
+      if (cursor < dayEnd) freeSlots.push({ start: cursor, end: dayEnd });
+
+      // Nhét việc vào các khe trống (Greedy)
+      let scheduledTimeline = [];
+      activeFixed.forEach(f => {
+        scheduledTimeline.push({ type: 'fixed', ...f });
+      });
+
+      let deferredTasks = [];
+      const currentMins = timeToMins(state.simTime);
+
+      pendingTasks.forEach(task => {
+        // Kiểm tra Energy-Gate nếu sau 21:00 (1260p)
+        let placed = false;
+        for (let i = 0; i < freeSlots.length; i++) {
+          let slot = freeSlots[i];
+          if (state.energyGateEnabled && slot.start >= 21 * 60 && task.E >= 4) {
+            continue; // Cổng năng lượng chặn việc nặng sau 21:00
+          }
+          if (slot.end - slot.start >= task.realD) {
+            task.scheduledStart = slot.start;
+            task.scheduledEnd = slot.start + task.realD;
+            task.status = 'scheduled';
+            scheduledTimeline.push({ type: 'task', ...task });
+            slot.start += task.realD;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          task.status = 'deferred';
+          deferredTasks.push(task);
+        }
+      });
+
+      scheduledTimeline.sort((a, b) => (a.start || a.scheduledStart) - (b.start || b.scheduledStart));
+      return { scheduledTimeline, deferredTasks, pendingTasks };
+    }
+
+    // 5. Render toàn bộ giao diện
+    function renderAll() {
+      const { scheduledTimeline, deferredTasks, pendingTasks } = computeSchedule();
+      const totalDeferredMins = deferredTasks.reduce((acc, t) => acc + t.realD, 0);
+
+      // Cập nhật Badge C
+      document.getElementById('c-badge').innerText = `C = ${state.C.toFixed(2)}`;
+      document.getElementById('settings-c-val').innerText = state.C.toFixed(2);
+      const diff = state.C - state.initialC;
+      document.getElementById('c-diff').innerText = `${state.C.toFixed(2)} (${diff >= 0 ? '+' : ''}${diff.toFixed(2)})`;
+      document.getElementById('c-history').innerText = `${state.initialC.toFixed(2)} → ${state.C.toFixed(2)}`;
+
+      // Cập nhật Banner Thông báo (Tab 1)
+      const banner = document.getElementById('live-banner');
+      const bannerTitle = document.getElementById('banner-title');
+      const bannerDesc = document.getElementById('banner-desc');
+      document.getElementById('banner-time').innerText = state.simTime;
+
+      const overdueTask = pendingTasks.find(t => t.overdue);
+      if (totalDeferredMins > 120) {
+        banner.className = 'p-3.5 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3';
+        bannerTitle.className = 'text-xs font-bold text-red-700';
+        bannerTitle.innerText = 'Cảnh báo quá tải (Sinh tồn)';
+        bannerDesc.className = 'text-xs text-red-600 mt-0.5 leading-relaxed';
+        bannerDesc.innerText = `Nợ dời sang ngày mai đạt ${totalDeferredMins}p (> 120p). Hãy sang tab Công việc để hủy bớt việc ưu tiên thấp.`;
+      } else if (overdueTask) {
+        banner.className = 'p-3.5 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3';
+        bannerTitle.className = 'text-xs font-bold text-red-700';
+        bannerTitle.innerText = 'Cảnh báo';
+        bannerDesc.className = 'text-xs text-red-600 mt-0.5 leading-relaxed';
+        bannerDesc.innerText = `Có 1 việc quá hạn: ${overdueTask.name} (ưu tiên xử lý ngay).`;
+      } else if (state.simTime === '22:00') {
+        banner.className = 'p-3.5 rounded-2xl bg-blue-50 border border-blue-200 flex items-start gap-3';
+        bannerTitle.className = 'text-xs font-bold text-blue-700';
+        bannerTitle.innerText = 'Tổng kết cuối ngày (22:00)';
+        bannerDesc.className = 'text-xs text-blue-600 mt-0.5 leading-relaxed';
+        bannerDesc.innerText = 'Đã đến giờ tổng kết ngày! Chuyển sang tab Tổng kết để xem hiệu suất và nhận gợi ý từ AI.';
+      } else {
+        banner.className = 'p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3';
+        bannerTitle.className = 'text-xs font-bold text-emerald-700';
+        bannerTitle.innerText = 'Lịch trình ổn định';
+        bannerDesc.className = 'text-xs text-emerald-600 mt-0.5 leading-relaxed';
+        bannerDesc.innerText = `Hiện tại ${state.simTime} — Hệ thống đã tối ưu các khe trống trong ngày.`;
+      }
+
+      // Render Timeline (Tab 1)
+      const timelineEl = document.getElementById('timeline-list');
+      timelineEl.innerHTML = scheduledTimeline.map(item => {
+        if (item.type === 'fixed') {
+          return `
+            <div class="p-3.5 rounded-2xl bg-slate-100/90 border border-slate-200 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] font-semibold text-slate-500">${minsToTime(item.start)} – ${minsToTime(item.end)}</div>
+                <div class="text-xs font-bold text-slate-800 mt-0.5">${item.name}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${item.location}</div>
+              </div>
+              <button onclick="cancelFixedEvent('${item.id}')" class="px-3 py-1.5 rounded-xl bg-white hover:bg-red-50 text-slate-700 hover:text-red-600 border border-slate-200 text-[11px] font-semibold transition">
+                Nghỉ buổi này
+              </button>
+            </div>
+          `;
+        } else {
+          const isOverdue = item.overdue;
+          return `
+            <div class="p-3.5 rounded-2xl ${isOverdue ? 'bg-red-50/70 border-red-200' : 'bg-white border-slate-200/80'} border shadow-sm flex items-center justify-between">
+              <div class="pr-2">
+                <div class="flex items-center gap-2 text-[11px] font-semibold ${isOverdue ? 'text-red-600' : 'text-slate-500'}">
+                  <span>${minsToTime(item.scheduledStart)} – ${minsToTime(item.scheduledEnd)} · ${item.realD}p</span>
+                </div>
+                ${isOverdue ? '<span class="inline-block text-[10px] font-bold text-red-600 mt-0.5">Quá hạn</span>' : ''}
+                <div class="text-xs font-bold text-slate-900 mt-0.5">${item.name}</div>
+              </div>
+              <button onclick="openFeedbackModal('${item.id}')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 shadow-sm">
+                Xong
+              </button>
+            </div>
+          `;
+        }
+      }).join('');
+
+      // Render Hàng đợi ưu tiên & Cảnh báo Sinh tồn (Tab 2)
+      document.getElementById('queue-count').innerText = `${pendingTasks.length} việc`;
+      const survivalBox = document.getElementById('survival-alert');
+      if (totalDeferredMins > 120) {
+        survivalBox.classList.remove('hidden');
+        const lowestTask = [...deferredTasks].sort((a, b) => a.P - b.P)[0];
+        document.getElementById('survival-desc').innerText = 
+          `Tổng nợ ngày mai là ${totalDeferredMins} phút. Gợi ý hủy bỏ việc "${lowestTask.name}" (P = ${lowestTask.P}) để giảm tải.`;
+      } else {
+        survivalBox.classList.add('hidden');
+      }
+
+      const queueEl = document.getElementById('priority-queue-list');
+      queueEl.innerHTML = pendingTasks.map(t => {
+        const isDeferred = t.status === 'deferred';
+        return `
+          <div class="p-3.5 rounded-2xl bg-white border ${t.overdue ? 'border-red-200' : 'border-slate-200/80'} flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-slate-900">${t.name}</div>
+              <div class="flex items-center gap-2 mt-1 text-[11px]">
+                <span class="${isDeferred ? 'text-amber-600 font-semibold' : 'text-slate-400'}">
+                  ${isDeferred ? 'Dời sang ngày mai' : 'Đã xếp hôm nay'}
+                </span>
+                <span class="text-slate-300">•</span>
+                <span class="text-blue-600 font-semibold">P = ${t.P} (${t.realD}p)</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${isDeferred && totalDeferredMins > 120 ? `
+                <button onclick="dropTask('${t.id}')" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-600 border border-red-200 text-[11px] font-bold">
+                  Hủy
+                </button>
+              ` : ''}
+              <button onclick="openFeedbackModal('${t.id}')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 text-xs font-semibold">
+                Xong
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Render Tổng kết cuối ngày (Tab 3)
+      const doneTasks = state.tasks.filter(t => t.done);
+      const totalTasks = state.tasks.length;
+      const donePct = totalTasks ? Math.round((doneTasks.length / totalTasks) * 100) : 0;
+      const defPct = totalTasks ? Math.round((deferredTasks.length / totalTasks) * 100) : 0;
+      const focusMins = doneTasks.reduce((acc, t) => acc + t.realD, 0);
+
+      document.getElementById('sum-ring').innerText = `${donePct}%`;
+      document.getElementById('sum-done-ratio').innerText = `${doneTasks.length}/${totalTasks}`;
+      document.getElementById('sum-focus-mins').innerText = `${focusMins}p`;
+      document.getElementById('sum-deferred-count').innerText = `${deferredTasks.length}`;
+
+      document.getElementById('bar-done-label').innerText = `Đã hoàn thành (${doneTasks.length} việc)`;
+      document.getElementById('bar-done-pct').innerText = `${donePct}%`;
+      document.getElementById('bar-done-fill').style.width = `${donePct}%`;
+
+      document.getElementById('bar-def-label').innerText = `Dời sang ngày mai (${deferredTasks.length} việc · ${totalDeferredMins}p)`;
+      document.getElementById('bar-def-pct').innerText = `${defPct}%`;
+      document.getElementById('bar-def-fill').style.width = `${defPct}%`;
+
+      // Tính năng lượng theo buổi
+      let eMorning = 0, eAfternoon = 0, eEvening = 0;
+      scheduledTimeline.filter(x => x.type === 'task').forEach(t => {
+        if (t.scheduledStart < 12 * 60) eMorning += t.E;
+        else if (t.scheduledStart < 18 * 60) eAfternoon += t.E;
+        else eEvening += t.E;
+      });
+      document.getElementById('energy-morning').innerText = `${eMorning} điểm E`;
+      document.getElementById('energy-morning-bar').style.width = `${Math.min(100, eMorning * 10)}%`;
+      document.getElementById('energy-afternoon').innerText = `${eAfternoon} điểm E`;
+      document.getElementById('energy-afternoon-bar').style.width = `${Math.min(100, eAfternoon * 10)}%`;
+      document.getElementById('energy-evening').innerText = `${eEvening} điểm E`;
+      document.getElementById('energy-evening-bar').style.width = `${Math.min(100, eEvening * 10)}%`;
+
+      // Render Lịch cố định trong Tab Thiết lập (Tab 4)
+      const fixedListEl = document.getElementById('fixed-events-list');
+      fixedListEl.innerHTML = state.fixedEvents.map(f => `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold ${f.cancelled ? 'line-through text-slate-400' : 'text-slate-800'}">${f.name}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${minsToTime(f.start)}–${minsToTime(f.end)} · ${f.location}</div>
+          </div>
+          <button onclick="cancelFixedEvent('${f.id}')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700">
+            ${f.cancelled ? 'Khôi phục' : 'Nghỉ buổi này'}
+          </button>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    // 6. Các hàm xử lý tương tác người dùng
+    function switchTab(tabName) {
+      ['today', 'tasks', 'summary', 'settings'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.add('hidden');
+        const btn = document.getElementById(`nav-${t}`);
+        btn.classList.remove('text-blue-600');
+        btn.classList.add('text-slate-400');
+      });
+      document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+      const activeBtn = document.getElementById(`nav-${tabName}`);
+      activeBtn.classList.remove('text-slate-400');
+      activeBtn.classList.add('text-blue-600');
+
+      const titles = { today: 'Hôm nay', tasks: 'Công việc', summary: 'Tổng kết hoạt động ngày', settings: 'Thiết lập' };
+      document.getElementById('header-title').innerText = titles[tabName];
+      renderAll();
+    }
+
+    function setSimTime(timeStr) {
+      state.simTime = timeStr;
+      document.getElementById('sim-clock').innerText = timeStr;
+      if (timeStr === '22:00') switchTab('summary');
+      else renderAll();
+    }
+
+    function addTaskFromInput() {
+      const input = document.getElementById('task-input');
+      const name = input.value.trim();
+      if (!name) {
+        alert('Vui lòng nhập tên công việc!');
+        return;
+      }
+      const inferred = inferTaskAttributes(name);
+      state.tasks.push({
+        id: 't' + Date.now(),
+        name,
+        D: inferred.D,
+        I: inferred.I,
+        E: inferred.E,
+        U: inferred.U,
+        overdue: false,
+        done: false
+      });
+      input.value = '';
+      renderAll();
+    }
+
+    function quickAdd(name, D, I, E, U) {
+      state.tasks.push({ id: 't' + Date.now(), name, D, I, E, U, overdue: false, done: false });
+      renderAll();
+    }
+
+    function cancelFixedEvent(id) {
+      const ev = state.fixedEvents.find(f => f.id === id);
+      if (ev) ev.cancelled = !ev.cancelled;
+      renderAll();
+    }
+
+    function addEmergencyEvent() {
+      state.fixedEvents.push({
+        id: 'f' + Date.now(),
+        name: 'Họp đột xuất (Ghi đè)',
+        start: 14 * 60,
+        end: 15 * 60 + 30,
+        location: 'Phòng họp trực tuyến',
+        cancelled: false
+      });
+      renderAll();
+    }
+
+    function dropTask(id) {
+      state.tasks = state.tasks.filter(t => t.id !== id);
+      renderAll();
+    }
+
+    function openFeedbackModal(taskId) {
+      state.selectedTaskId = taskId;
+      const task = state.tasks.find(t => t.id === taskId);
+      document.getElementById('modal-task-name').innerText = task.name;
+      document.getElementById('feedback-modal').classList.remove('hidden');
+    }
+
+    function closeFeedbackModal() {
+      document.getElementById('feedback-modal').classList.add('hidden');
+    }
+
+    function submitFeedback(type) {
+      const task = state.tasks.find(t => t.id === state.selectedTaskId);
+      if (!task) return;
+
+      if (type === 'exact') {
+        task.done = true;
+      } else if (type === 'early') {
+        task.done = true;
+        state.C = Math.max(0.5, Number((state.C * 0.9).toFixed(2)));
+      } else if (type === 'late') {
+        // Chưa xong: tăng C lên 1.25 và cộng thêm 30p (MIN_CHUNK) để dồn lịch
+        state.C = Math.min(2.5, Number((state.C * 1.25).toFixed(2)));
+        task.D += 30;
+        task.overdue = false;
+      }
+      closeFeedbackModal();
+      renderAll();
+    }
+
+    function resetC() {
+      state.C = 1.00;
+      renderAll();
+    }
+
+    function toggleGate() {
+      state.energyGateEnabled = !state.energyGateEnabled;
+      const btn = document.getElementById('toggle-gate-btn');
+      btn.innerText = state.energyGateEnabled ? 'Bật (21:00)' : 'Tắt';
+      btn.className = state.energyGateEnabled ? 'text-xs font-bold text-emerald-600' : 'text-xs font-bold text-slate-400';
+      renderAll();
+    }
+
+    function saveApiKey() {
+      const key = document.getElementById('api-key-input').value.trim();
+      if (key) {
+        localStorage.setItem('TASKRIS_GEMINI_KEY', key);
+        document.getElementById('key-status').innerText = 'Đã lưu';
+        document.getElementById('key-status').className = 'text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-600';
+      }
+    }
+
+    // Placeholder cho Giai đoạn 3 (Sẽ thay bằng lệnh gọi Gemini API thật)
+    function runAIAnalysisPlaceholder() {
+      const box = document.getElementById('ai-output-box');
+      box.classList.remove('hidden');
+      const savedKey = localStorage.getItem('TASKRIS_GEMINI_KEY');
+      if (!savedKey) {
+        box.innerHTML = '⚠️ <b>Chưa có API Key:</b> Vui lòng sang tab <b>Thiết lập</b> để dán Gemini API Key trước khi chạy phân tích.';
+      } else {
+        box.innerHTML = '⏳ <b>Giai đoạn 1 hoàn tất:</b> Đã nhận diện API Key. Sang Giai đoạn 3 chúng ta sẽ gắn hàm gọi Gemini API thật vào đây!';
+      }
+    }
+
+    // Khởi tạo ban đầu
+    window.onload = () => {
+      const savedKey = localStorage.getItem('TASKRIS_GEMINI_KEY');
+      if (savedKey) {
+        document.getElementById('api-key-input').value = savedKey;
+        document.getElementById('key-status').innerText = 'Đã lưu';
+        document.getElementById('key-status').className = 'text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-600';
+      }
+      renderAll();
+    };
+  </script>
+</body>
+</html>

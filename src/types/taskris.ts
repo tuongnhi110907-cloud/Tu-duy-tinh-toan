@@ -65,8 +65,30 @@ export interface AppState {
   debtLimit: number;
   energyGateEnabled: boolean;
   soundEnabled: boolean;
+  emailRemindersEnabled: boolean;
+  notifyEmail: string;
   weeklyEvents: WeeklyEvent[];
   oneOffEvents: OneOffEvent[];
   cancelledKeys: string[]; // `${weekday}:${eventId}`
   tasks: Task[];
+}
+
+export interface DueSoon {
+  taskId: string;
+  name: string;
+  start: string;
+  end: string;
+  endMins: number;
+  minutesLeft: number;
+}
+
+// Kết quả do backend Python (POST /api/schedule) trả về
+export interface ScheduleResult {
+  fixedForDay: ActiveFixedEvent[];
+  scheduledTimeline: TimelineItem[];
+  deferredTasks: ComputedTask[];
+  pendingTasks: ComputedTask[];
+  totalDeferredMins: number;
+  freeMinutesLeft: number;
+  dueSoon: DueSoon | null;
 }

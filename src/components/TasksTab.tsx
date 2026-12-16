@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, Flame, Trash2 } from 'lucide-react';
 import { AppState } from '../types/taskris';
-import { ScheduleResult, inferTaskAttributes } from '../utils/scheduler';
+import { ScheduleResult } from '../utils/helpers';
+import { inferTask } from '../services/api';
 
 interface TasksTabProps {
   state: AppState;
@@ -41,7 +42,9 @@ export const TasksTab: React.FC<TasksTabProps> = ({
       ? [...deferredTasks].sort((a, b) => a.P - b.P)[0]
       : null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = taskName.trim();
     if (!trimmed) {
@@ -59,11 +62,15 @@ export const TasksTab: React.FC<TasksTabProps> = ({
         U: Math.min(5, Math.max(1, advU)),
       });
     } else {
-      const inferred = inferTaskAttributes(trimmed);
-      onAddTask({
-        name: trimmed,
-        ...inferred,
-      });
+      // Backend Python đoán thời lượng, độ quan trọng, độ gấp, năng lượng từ tên việc
+      try {
+        const inferred = await inferTask(trimmed);
+        setApiError(null);
+        onAddTask({ name: trimmed, ...inferred });
+      } catch (err) {
+        setApiError((err as Error).message);
+        return;
+      }
     }
     setTaskName('');
   };
@@ -100,6 +107,7 @@ export const TasksTab: React.FC<TasksTabProps> = ({
           {inputError && (
             <p className="text-xs text-red-600 font-medium">Vui lòng nhập tên công việc.</p>
           )}
+          {apiError && <p className="text-xs text-red-600 font-medium">{apiError}</p>}
         </form>
 
         <div className="text-xs text-slate-500 bg-slate-50 px-3 py-2 rounded-xl border border-slate-100">

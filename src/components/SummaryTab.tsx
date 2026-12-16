@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { AppState } from '../types/taskris';
-import { ScheduleResult, getWeekdayLabel } from '../utils/scheduler';
+import { ScheduleResult, getWeekdayLabel, minsToTime } from '../utils/helpers';
+import { AiContext, askAiPlan } from '../services/api';
 
 interface SummaryTabProps {
   state: AppState;
@@ -10,6 +11,9 @@ interface SummaryTabProps {
 
 export const SummaryTab: React.FC<SummaryTabProps> = ({ state, schedule }) => {
   const [analysisLines, setAnalysisLines] = useState<string[] | null>(null);
+  const [question, setQuestion] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
 
   const { scheduledTimeline, deferredTasks, totalDeferredMins } = schedule;
   const doneTasks = state.tasks.filter((t) => t.done);
@@ -78,6 +82,54 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ state, schedule }) => {
     }
 
     setAnalysisLines(lines);
+  };
+
+  // Hỏi trợ lý AI (Qwen qua backend). Nếu lỗi thì dùng gợi ý theo quy tắc có sẵn.
+  const askAssistant = async () => {
+    const context: AiContext = {
+      simTime: state.simTime,
+      dayLabel: getWeekdayLabel(state.selectedDay),
+      C: state.C,
+      debtLimit: state.debtLimit,
+      fixed: schedule.fixedForDay
+        .filter((f) => !f.cancelled)
+        .map((f) => ({ name: f.name, start: minsToTime(f.start), end: minsToTime(f.end) })),
+      scheduled: scheduledTimeline.flatMap((item) =>
+        item.type === 'task'
+          ? [{
+              name: item.name,
+              start: minsToTime(item.scheduledStart ?? 0),
+              end: minsToTime(item.scheduledEnd ?? 0),
+              I: item.I,
+              U: item.U,
+              E: item.E,
+            }]
+          : []
+      ),
+      deferred: deferredTasks.map((t) => ({
+        name: t.name,
+        mins: t.realD,
+        I: t.I,
+        U: t.U,
+        E: t.E,
+      })),
+      doneCount: doneTasks.length,
+      totalCount: totalTasks,
+    };
+
+    setAiLoading(true);
+    setAiNote(null);
+    try {
+      const { text } = await askAiPlan(context, question);
+      const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (lines.length === 0) throw new Error('AI không trả về nội dung');
+      setAnalysisLines(lines);
+    } catch (err) {
+      setAiNote(`Không dùng được trợ lý AI (${(err as Error).message}). Đang hiển thị gợi ý tự động.`);
+      generateTomorrowPlan();
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   return (
@@ -244,13 +296,23 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ state, schedule }) => {
           <Sparkles className="w-4 h-4 text-blue-600" />
           <span>Gợi ý & Lên kế hoạch ngày mai</span>
         </div>
+        <input
+          type="text"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Hỏi trợ lý (không bắt buộc), vd: chiều nay nghỉ học thì xếp sao?"
+          aria-label="Câu hỏi cho trợ lý AI"
+          className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
         <button
           type="button"
-          onClick={generateTomorrowPlan}
-          className="w-full min-h-[44px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl transition-colors"
+          onClick={askAssistant}
+          disabled={aiLoading}
+          className="w-full min-h-[44px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-xs font-semibold rounded-xl transition-colors"
         >
-          Phân tích & Đề xuất lịch ngày mai
+          {aiLoading ? 'Trợ lý AI đang phân tích…' : 'Phân tích & Đề xuất lịch ngày mai bằng AI'}
         </button>
+        {aiNote && <p className="text-[11px] text-amber-700">{aiNote}</p>}
 
         {analysisLines && (
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs text-slate-700 leading-relaxed">

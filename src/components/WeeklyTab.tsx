@@ -1,14 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, CalendarPlus, MapPin, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { AppState, Weekday, WeeklyEvent } from '../types/taskris';
 import {
   WEEKDAYS_ORDERED,
-  findWeeklyConflicts,
   formatDaysSummary,
   getWeekdayLabel,
   minsToTime,
   timeToMins,
-} from '../utils/scheduler';
+} from '../utils/helpers';
+import { fetchConflicts } from '../services/api';
 
 interface WeeklyTabProps {
   state: AppState;
@@ -75,9 +75,27 @@ export const WeeklyTab: React.FC<WeeklyTabProps> = ({
   const startMins = timeToMins(startStr);
   const endMins = timeToMins(endStr);
 
-  const liveConflicts = useMemo(() => {
-    if (!formOpen || days.length === 0 || endMins <= startMins) return [];
-    return findWeeklyConflicts(state.weeklyEvents, days, startMins, endMins, editingId);
+  // Trùng lịch do backend Python kiểm tra mỗi khi đổi ngày / giờ trong form
+  const [liveConflicts, setLiveConflicts] = useState<
+    { day: Weekday; eventName: string; start: number; end: number }[]
+  >([]);
+
+  useEffect(() => {
+    if (!formOpen || days.length === 0 || endMins <= startMins) {
+      setLiveConflicts([]);
+      return;
+    }
+    let cancelled = false;
+    fetchConflicts(state.weeklyEvents, days, startMins, endMins, editingId)
+      .then((res) => {
+        if (!cancelled) setLiveConflicts(res.conflicts);
+      })
+      .catch(() => {
+        if (!cancelled) setLiveConflicts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [formOpen, days, startMins, endMins, state.weeklyEvents, editingId]);
 
   const handleSave = (e: React.FormEvent) => {

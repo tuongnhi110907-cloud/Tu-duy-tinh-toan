@@ -1,6 +1,0 @@
-{
-  "name": "TASKRIS",
-  "description": "Trợ lý lập lịch thông minh theo thời gian thực với lịch cố định hằng tuần, hàng đợi ưu tiên và tự hiệu chỉnh năng suất.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

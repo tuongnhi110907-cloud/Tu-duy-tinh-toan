@@ -1,5 +1,6 @@
-import React from 'react';
-import { RotateCcw } from 'lucide-react';
+import React, { useState } from 'react';
+import { Mail, RotateCcw } from 'lucide-react';
+import { sendTestEmail } from '../services/api';
 import { AppState, WeeklyEvent } from '../types/taskris';
 import { WeeklyTab } from './WeeklyTab';
 
@@ -9,6 +10,8 @@ interface SettingsTabProps {
   onChangeDebtLimit: (limit: number) => void;
   onToggleGate: () => void;
   onToggleSound: () => void;
+  onToggleEmail: () => void;
+  onChangeEmail: (email: string) => void;
   onSaveWeeklyEvent: (event: Omit<WeeklyEvent, 'id'>, editId?: string) => void;
   onToggleWeeklyEnabled: (id: string) => void;
   onDeleteWeeklyEvent: (id: string) => void;
@@ -22,12 +25,31 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onChangeDebtLimit,
   onToggleGate,
   onToggleSound,
+  onToggleEmail,
+  onChangeEmail,
   onSaveWeeklyEvent,
   onToggleWeeklyEnabled,
   onDeleteWeeklyEvent,
   onAddEmergencyEvent,
   onResetDemoData,
 }) => {
+  const [testStatus, setTestStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(state.notifyEmail);
+
+  const handleTestEmail = async () => {
+    setTesting(true);
+    setTestStatus(null);
+    try {
+      await sendTestEmail(state.notifyEmail);
+      setTestStatus({ ok: true, msg: 'Đã gửi. Kiểm tra hộp thư (cả mục Spam).' });
+    } catch (err) {
+      setTestStatus({ ok: false, msg: (err as Error).message });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Tham số hệ thống */}
@@ -112,6 +134,64 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           >
             {state.soundEnabled ? 'Đang bật' : 'Đã tắt'}
           </button>
+        </div>
+      </section>
+
+      {/* Nhắc nhở qua Gmail */}
+      <section className="bg-white p-4 rounded-2xl border border-slate-200/90 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Mail className="w-4 h-4 text-slate-400 shrink-0" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Nhắc nhở qua email</h2>
+              <p className="text-[11px] text-slate-400">Gửi mail khi việc đã qua 3/4 thời gian</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleEmail}
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors shrink-0 ${
+              state.emailRemindersEnabled
+                ? 'bg-blue-50 border-blue-200 text-blue-700'
+                : 'bg-slate-100 border-slate-200 text-slate-500'
+            }`}
+          >
+            {state.emailRemindersEnabled ? 'Đang bật' : 'Đã tắt'}
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor="notify-email" className="text-xs font-medium text-slate-700">
+            Email nhận nhắc nhở
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="notify-email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={state.notifyEmail}
+              onChange={(e) => {
+                onChangeEmail(e.target.value.trim());
+                setTestStatus(null);
+              }}
+              placeholder="ten@gmail.com"
+              className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="button"
+              onClick={handleTestEmail}
+              disabled={!emailValid || testing}
+              className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold shrink-0 disabled:opacity-50"
+            >
+              {testing ? 'Đang gửi…' : 'Gửi thử'}
+            </button>
+          </div>
+          {testStatus && (
+            <p className={`text-[11px] ${testStatus.ok ? 'text-emerald-700' : 'text-red-600'}`}>
+              {testStatus.msg}
+            </p>
+          )}
         </div>
       </section>
 

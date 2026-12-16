@@ -1,21 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BarChart2,
   Calendar,
   ListTodo,
   SlidersHorizontal,
 } from 'lucide-react';
+import { DeadlineModal } from './components/DeadlineModal';
 import { FeedbackModal } from './components/FeedbackModal';
 import { SettingsTab } from './components/SettingsTab';
 import { SummaryTab } from './components/SummaryTab';
 import { TasksTab } from './components/TasksTab';
 import { TodayTab } from './components/TodayTab';
-import { AppState, FeedbackType, TabId, Weekday, WeeklyEvent } from './types/taskris';
 import {
-  computeSchedule,
-  createInitialState,
-  playGentleChime,
-} from './utils/scheduler';
+  AppState,
+  FeedbackType,
+  ScheduleResult,
+  TabId,
+  Task,
+  Weekday,
+  WeeklyEvent,
+} from './types/taskris';
+import { createInitialState, playGentleChime } from './utils/helpers';
+import { extendTask, fetchSchedule, sendDeadlineEmail, submitFeedback } from './services/api';
 
 const STORAGE_KEY = 'taskris_app_state_v2';
 
@@ -66,7 +72,70 @@ export default function App() {
     }
   }, [state]);
 
-  const schedule = useMemo(() => computeSchedule(state), [state]);
+  // --- Lịch do backend Python tính (POST /api/schedule) mỗi khi dữ liệu thay đổi ---
+  const [schedule, setSchedule] = useState<ScheduleResult | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [handledKeys, setHandledKeys] = useState<string[]>([]);
+  const emailedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSchedule(state, handledKeys)
+      .then((res) => {
+        if (cancelled) return;
+        setSchedule(res);
+        setApiError(null);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setApiError(err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state, handledKeys]);
+
+  // Việc đã qua 3/4 thời gian: backend tính, frontend chỉ hiển thị hộp thoại
+  const dueSoon = schedule?.dueSoon ?? null;
+
+  useEffect(() => {
+    if (!dueSoon || !state.emailRemindersEnabled || !state.notifyEmail) return;
+    const key = `${dueSoon.taskId}:${dueSoon.endMins}`;
+    if (emailedRef.current.has(key)) return;
+    emailedRef.current.add(key);
+    sendDeadlineEmail({
+      to: state.notifyEmail,
+      taskName: dueSoon.name,
+      start: dueSoon.start,
+      end: dueSoon.end,
+      minutesLeft: dueSoon.minutesLeft,
+    }).catch((err) => console.warn('Gửi email nhắc nhở thất bại:', err.message));
+  }, [dueSoon, state.emailRemindersEnabled, state.notifyEmail]);
+
+  const mergeTasks = (returned: Task[]) =>
+    setState((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => {
+        const updated = returned.find((x) => x.id === t.id);
+        return updated ? { ...t, ...updated } : t;
+      }),
+    }));
+
+  const handleExtendDeadline = async (minutes: number) => {
+    if (!dueSoon) return;
+    const { taskId, endMins } = dueSoon;
+    try {
+      const res = await extendTask(state, taskId, minutes);
+      mergeTasks(res.tasks);
+      setHandledKeys((prev) => [...prev, `${taskId}:${endMins}`]);
+    } catch (err) {
+      setApiError((err as Error).message);
+    }
+  };
+
+  const handleOnTime = () => {
+    if (!dueSoon) return;
+    setHandledKeys((prev) => [...prev, `${dueSoon.taskId}:${dueSoon.endMins}`]);
+  };
 
   const selectedFeedbackTask = state.tasks.find((t) => t.id === feedbackTaskId);
 
@@ -185,34 +254,19 @@ export default function App() {
     }));
   };
 
-  const handleSubmitFeedback = (type: FeedbackType) => {
+  const handleSubmitFeedback = async (type: FeedbackType) => {
     if (!feedbackTaskId) return;
-    if (state.soundEnabled) playGentleChime();
-
-    setState((prev) => {
-      const nextTasks = prev.tasks.map((t) => {
-        if (t.id !== feedbackTaskId) return t;
-        if (type === 'exact' || type === 'early') {
-          return { ...t, done: true };
-        }
-        return { ...t, D: t.D + 30, overdue: false };
-      });
-
-      let nextC = prev.C;
-      if (type === 'early') {
-        nextC = Math.max(0.5, Number((prev.C * 0.9).toFixed(2)));
-      } else if (type === 'late') {
-        nextC = Math.min(2.5, Number((prev.C * 1.25).toFixed(2)));
-      }
-
-      return {
-        ...prev,
-        C: nextC,
-        tasks: nextTasks,
-      };
-    });
-
+    const taskId = feedbackTaskId;
     setFeedbackTaskId(null);
+    try {
+      // Backend Python cập nhật hệ số C và thời lượng/trạng thái việc
+      const res = await submitFeedback(state, taskId, type);
+      if (state.soundEnabled) playGentleChime();
+      setState((prev) => ({ ...prev, C: res.C }));
+      mergeTasks(res.tasks);
+    } catch (err) {
+      setApiError((err as Error).message);
+    }
   };
 
   const navItems: { id: TabId; label: string; Icon: typeof Calendar }[] = [
@@ -244,7 +298,22 @@ export default function App() {
 
         {/* Nội dung chính */}
         <main className="flex-1 p-4 pb-24">
-          {activeTab === 'today' && (
+          {apiError && (
+            <div
+              role="alert"
+              className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
+            >
+              {apiError}
+            </div>
+          )}
+
+          {!schedule && activeTab !== 'settings' && (
+            <p className="text-xs text-slate-500 text-center py-10">
+              {apiError ? 'Chưa tải được lịch từ backend.' : 'Đang tải lịch từ backend…'}
+            </p>
+          )}
+
+          {schedule && activeTab === 'today' && (
             <TodayTab
               state={state}
               schedule={schedule}
@@ -258,7 +327,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'tasks' && (
+          {schedule && activeTab === 'tasks' && (
             <TasksTab
               state={state}
               schedule={schedule}
@@ -268,7 +337,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'summary' && <SummaryTab state={state} schedule={schedule} />}
+          {schedule && activeTab === 'summary' && <SummaryTab state={state} schedule={schedule} />}
 
           {activeTab === 'settings' && (
             <SettingsTab
@@ -285,6 +354,15 @@ export default function App() {
               }
               onToggleSound={() =>
                 setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+              }
+              onToggleEmail={() =>
+                setState((prev) => ({
+                  ...prev,
+                  emailRemindersEnabled: !prev.emailRemindersEnabled,
+                }))
+              }
+              onChangeEmail={(email) =>
+                setState((prev) => ({ ...prev, notifyEmail: email }))
               }
               onSaveWeeklyEvent={handleSaveWeeklyEvent}
               onToggleWeeklyEnabled={handleToggleWeeklyEnabled}
@@ -325,6 +403,9 @@ export default function App() {
           })}
         </nav>
       </div>
+
+      {/* Hỏi gia hạn khi việc sắp hết giờ */}
+      <DeadlineModal info={dueSoon} onExtend={handleExtendDeadline} onOnTime={handleOnTime} />
 
       {/* Bottom Sheet phản hồi tiến độ */}
       <FeedbackModal

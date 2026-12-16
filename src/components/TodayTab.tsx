@@ -6,7 +6,7 @@ import {
   WEEKDAYS_ORDERED,
   getWeekdayLabel,
   minsToTime,
-} from '../utils/scheduler';
+} from '../utils/helpers';
 
 interface TodayTabProps {
   state: AppState;
@@ -90,6 +90,19 @@ export const TodayTab: React.FC<TodayTabProps> = ({
               );
             })}
           </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <label htmlFor="sim-time" className="text-xs text-slate-600 font-medium">
+            Hoặc chọn giờ bất kỳ
+          </label>
+          <input
+            id="sim-time"
+            type="time"
+            value={state.simTime}
+            onChange={(e) => e.target.value && onSetSimTime(e.target.value)}
+            className="min-h-[36px] px-2 rounded-lg border border-slate-200 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
         </div>
 
         {/* Bộ chọn ngày trong tuần để xem lịch cố định từng thứ */}

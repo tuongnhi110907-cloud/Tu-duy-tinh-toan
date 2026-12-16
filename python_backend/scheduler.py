@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Literal, Optional
 
@@ -53,6 +54,11 @@ class AppState:
     one_off_events: List[OneOffEvent] = field(default_factory=list)
     cancelled_keys: List[str] = field(default_factory=list)
     tasks: List[Task] = field(default_factory=list)
+
+
+def round_half_up(x: float) -> int:
+    """Làm tròn .5 lên (2.5 -> 3). round() của Python làm tròn về số chẵn (2.5 -> 2) nên không dùng."""
+    return math.floor(x + 0.5)
 
 
 def mins_to_time(mins: int) -> str:
@@ -130,7 +136,7 @@ def get_active_fixed_events_for_day(
     return result
 
 
-def compute_schedule(state: AppState) -> Dict:
+def compute_schedule(state: AppState, handled_keys: Optional[List[str]] = None) -> Dict:
     all_fixed = get_active_fixed_events_for_day(
         state.weekly_events,
         state.one_off_events,
@@ -146,7 +152,7 @@ def compute_schedule(state: AppState) -> Dict:
             continue
         penalty = 1 if (prev_heavy and task.E >= 4) else 0
         p_score = calc_priority(task, penalty)
-        real_d = max(30, round((task.D * state.C) / 15) * 15)
+        real_d = max(30, round_half_up((task.D * state.C) / 15) * 15)
         prev_heavy = task.E >= 4
         pending_tasks.append(
             {
@@ -154,8 +160,6 @@ def compute_schedule(state: AppState) -> Dict:
                 "P": p_score,
                 "realD": real_d,
                 "status": "deferred",
-                "scheduledStart": None,
-                "scheduledEnd": None,
             }
         )
 
@@ -198,13 +202,14 @@ def compute_schedule(state: AppState) -> Dict:
     scheduled_timeline.sort(
         key=lambda item: item["start"]
         if item["type"] == "fixed"
-        else (item["scheduledStart"] or 0)
+        else item.get("scheduledStart", 0)
     )
 
     total_deferred_mins = sum(t["realD"] for t in deferred_tasks)
     free_minutes_left = sum(max(0, s["end"] - s["start"]) for s in free_slots)
 
     return {
+        "dueSoon": find_due_soon(scheduled_timeline, state.sim_time, handled_keys or []),
         "fixedForDay": all_fixed,
         "scheduledTimeline": scheduled_timeline,
         "deferredTasks": deferred_tasks,
@@ -212,6 +217,42 @@ def compute_schedule(state: AppState) -> Dict:
         "totalDeferredMins": total_deferred_mins,
         "freeMinutesLeft": free_minutes_left,
     }
+
+
+def find_due_soon(timeline: List[Dict], sim_time: str, handled_keys: List[str]) -> Optional[Dict]:
+    """Tìm việc đã qua 3/4 khung giờ được xếp nhưng chưa hết giờ (để hỏi gia hạn).
+
+    Mốc nhắc = start + 0.75 * (end - start). Chỉ nhắc trong khoảng [mốc, end).
+    Khóa "id:end" đã xử lý (người dùng chọn gia hạn / xong đúng giờ) thì bỏ qua.
+    """
+    now = time_to_mins(sim_time)
+    for item in timeline:
+        if item["type"] != "task":
+            continue
+        start, end = item["scheduledStart"], item["scheduledEnd"]
+        threshold = start + (end - start) * 0.75
+        if threshold <= now < end and f"{item['id']}:{end}" not in handled_keys:
+            return {
+                "taskId": item["id"],
+                "name": item["name"],
+                "start": mins_to_time(start),
+                "end": mins_to_time(end),
+                "endMins": end,
+                "minutesLeft": end - now,
+            }
+    return None
+
+
+def apply_extension(state: AppState, task_id: str, minutes: int) -> AppState:
+    """Gia hạn một việc thêm `minutes` phút thực tế.
+
+    Thời lượng thực = D x C nên cộng minutes / C vào D để lịch dời đúng số phút đã gia hạn.
+    """
+    for task in state.tasks:
+        if task.id == task_id:
+            task.D += round_half_up(minutes / state.C)
+            break
+    return state
 
 
 def apply_feedback(state: AppState, task_id: str, feedback_type: FeedbackType) -> AppState:

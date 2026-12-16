@@ -1,17 +1,19 @@
 # TASKRIS Python Backend
 
-Thư mục này chứa phần xử lý logic lập lịch của TASKRIS viết bằng Python + FastAPI, dùng chung cấu trúc dữ liệu với giao diện React hiện tại.
-
-## Chạy thử trên máy cá nhân
+FastAPI: logic lập lịch, trợ lý AI (Qwen-27B qua API chuẩn OpenAI của FIT-HCMUS) và gửi email nhắc nhở.
+Hướng dẫn cài đặt và tạo `.env`: xem `README.md` ở thư mục gốc.
 
 ```bash
-cd python_backend
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-Các endpoint chính:
-- `POST /api/schedule` — Xếp lịch 3 tầng (lịch cố định tuần + đột xuất + hàng đợi ưu tiên + Energy-Gate 21:00)
-- `POST /api/infer-task` — Suy luận thông số công việc từ tên
-- `POST /api/feedback` — Cập nhật hệ số cá nhân `C` và dồn lịch sau micro-feedback
-- `POST /api/conflicts` — Kiểm tra trùng khung giờ lịch cố định hằng tuần
+Endpoint:
+- `GET  /api/health`
+- `POST /api/schedule` – xếp lịch 3 tầng, kèm `dueSoon` (việc đã qua 3/4 thời gian)
+- `POST /api/infer-task` – suy luận thông số công việc từ tên
+- `POST /api/feedback` – cập nhật hệ số C sau phản hồi
+- `POST /api/extend` – gia hạn thời gian một việc
+- `POST /api/conflicts` – kiểm tra trùng lịch cố định hằng tuần
+- `POST /api/ai-plan` – hỏi trợ lý AI (cần `FITAI_API_KEY`)
+- `POST /api/send-reminder` – gửi email nhắc nhở (cần `GMAIL_USER`, `GMAIL_APP_PASSWORD`)

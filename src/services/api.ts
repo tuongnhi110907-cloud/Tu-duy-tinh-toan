@@ -1,4 +1,5 @@
 import { AppState, FeedbackType, ScheduleResult, Task, Weekday, WeeklyEvent } from '../types/taskris';
+import { getDateForWeekday } from '../utils/helpers';
 
 // Gọi backend FastAPI. Dev: Vite proxy '/api' -> localhost:8000. Deploy: đặt VITE_API_BASE.
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
@@ -12,7 +13,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error('Không kết nối được backend. Hãy chạy: uvicorn main:app --port 8000');
+    throw new Error('Không kết nối được máy chủ xử lý lịch.');
   }
   if (!res.ok) {
     let detail = `Lỗi ${res.status}`;
@@ -56,8 +57,10 @@ export const sendDeadlineEmail = (p: {
 // ---------- Thuật toán xếp lịch chạy ở backend Python ----------
 // Chỉ gửi các trường backend cần (không gửi email người dùng).
 const toPayload = (state: AppState) => ({
+  useRealTime: state.useRealTime,
   simTime: state.simTime,
   selectedDay: state.selectedDay,
+  selectedDate: getDateForWeekday(state.selectedDay),
   C: state.C,
   initialC: state.initialC,
   debtLimit: state.debtLimit,

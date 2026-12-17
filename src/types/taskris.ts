@@ -11,6 +11,10 @@ export interface Task {
   E: number; // Energy demand 1-5
   overdue: boolean;
   done: boolean;
+  startAt?: string; // YYYY-MM-DDTHH:mm
+  dueAt?: string; // YYYY-MM-DDTHH:mm
+  completedDay?: Weekday;
+  completedDate?: string; // YYYY-MM-DD
   createdAt?: number;
 }
 
@@ -58,6 +62,7 @@ export type TimelineItem =
 export type FeedbackType = 'exact' | 'early' | 'late';
 
 export interface AppState {
+  useRealTime: boolean;
   simTime: string;
   selectedDay: Weekday;
   C: number;

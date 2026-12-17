@@ -419,7 +419,7 @@ export const WeeklyTab: React.FC<WeeklyTabProps> = ({
       )}
 
       {/* Thời khóa biểu cố định theo từng thứ trong tuần */}
-      <div className="space-y-3">
+      <div className={filterDay === 'all' ? 'grid grid-cols-1 md:grid-cols-2 gap-3' : 'space-y-3'}>
         {daysToDisplay.map((dayObj) => {
           const dayEvents = state.weeklyEvents
             .filter((ev) => ev.days.includes(dayObj.value))

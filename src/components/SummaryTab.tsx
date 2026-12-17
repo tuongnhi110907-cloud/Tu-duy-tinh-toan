@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { AppState } from '../types/taskris';
-import { ScheduleResult, getWeekdayLabel, minsToTime } from '../utils/helpers';
+import {
+  ScheduleResult,
+  getDateForWeekday,
+  getWeekdayLabel,
+  minsToTime,
+} from '../utils/helpers';
 import { AiContext, askAiPlan } from '../services/api';
 
 interface SummaryTabProps {
@@ -16,8 +21,15 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ state, schedule }) => {
   const [aiNote, setAiNote] = useState<string | null>(null);
 
   const { scheduledTimeline, deferredTasks, totalDeferredMins } = schedule;
-  const doneTasks = state.tasks.filter((t) => t.done);
-  const totalTasks = state.tasks.length;
+  const selectedDate = getDateForWeekday(state.selectedDay);
+  const doneTasks = state.tasks.filter(
+    (t) =>
+      t.done &&
+      (t.completedDate
+        ? t.completedDate === selectedDate
+        : t.completedDay === state.selectedDay)
+  );
+  const totalTasks = doneTasks.length + schedule.pendingTasks.length;
   const donePct = totalTasks ? Math.round((doneTasks.length / totalTasks) * 100) : 0;
   const defPct = totalTasks ? Math.round((deferredTasks.length / totalTasks) * 100) : 0;
   const focusMins = doneTasks.reduce(
@@ -133,9 +145,10 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ state, schedule }) => {
   };
 
   return (
-    <section className="space-y-4">
-      {/* Thẻ đen đầu trang */}
-      <div className="bg-slate-900 text-white p-5 rounded-2xl space-y-4">
+    <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-6 space-y-4">
+        {/* Thẻ đen đầu trang */}
+        <div className="bg-slate-900 text-white p-5 rounded-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs text-slate-400">
@@ -290,8 +303,10 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({ state, schedule }) => {
         </div>
       </div>
 
+      </div>
+
       {/* Gợi ý & Lên kế hoạch ngày mai */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 space-y-3">
+      <div className="lg:col-span-6 bg-white p-5 rounded-2xl border border-slate-200/90 space-y-3">
         <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
           <Sparkles className="w-4 h-4 text-blue-600" />
           <span>Gợi ý & Lên kế hoạch ngày mai</span>

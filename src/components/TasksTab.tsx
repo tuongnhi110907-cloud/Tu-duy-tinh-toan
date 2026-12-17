@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, Flame, Trash2 } from 'lucide-react';
 import { AppState } from '../types/taskris';
-import { ScheduleResult } from '../utils/helpers';
+import { ScheduleResult, formatShortDateTime, getDateForWeekday } from '../utils/helpers';
 import { inferTask } from '../services/api';
 
 interface TasksTabProps {
   state: AppState;
   schedule: ScheduleResult;
-  onAddTask: (task: { name: string; D: number; I: number; E: number; U: number }) => void;
+  onAddTask: (task: {
+    name: string;
+    D: number;
+    I: number;
+    E: number;
+    U: number;
+    startAt?: string;
+    dueAt?: string;
+  }) => void;
   onDropTask: (id: string) => void;
   onOpenFeedback: (id: string) => void;
 }
@@ -34,6 +42,14 @@ export const TasksTab: React.FC<TasksTabProps> = ({
   const [advI, setAdvI] = useState(4);
   const [advE, setAdvE] = useState(3);
   const [advU, setAdvU] = useState(3);
+  const [advStartAt, setAdvStartAt] = useState('');
+  const [advDueAt, setAdvDueAt] = useState('');
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  const selectedDate = getDateForWeekday(state.selectedDay);
+  const upcomingTasks = state.tasks.filter(
+    (t) => !t.done && t.startAt && t.startAt.length >= 10 && t.startAt.slice(0, 10) > selectedDate
+  );
 
   const { pendingTasks, deferredTasks, totalDeferredMins } = schedule;
   const isOverloaded = totalDeferredMins > state.debtLimit;
@@ -53,6 +69,12 @@ export const TasksTab: React.FC<TasksTabProps> = ({
     }
     setInputError(false);
 
+    if (advancedOpen && advStartAt && advDueAt && advDueAt < advStartAt) {
+      setDateError('Ngày giờ hết hạn phải sau ngày giờ bắt đầu.');
+      return;
+    }
+    setDateError(null);
+
     if (advancedOpen) {
       onAddTask({
         name: trimmed,
@@ -60,9 +82,11 @@ export const TasksTab: React.FC<TasksTabProps> = ({
         I: Math.min(5, Math.max(1, advI)),
         E: Math.min(5, Math.max(1, advE)),
         U: Math.min(5, Math.max(1, advU)),
+        startAt: advStartAt || undefined,
+        dueAt: advDueAt || undefined,
       });
     } else {
-      // Backend Python đoán thời lượng, độ quan trọng, độ gấp, năng lượng từ tên việc
+      // Backend đoán thời lượng, độ quan trọng, độ gấp, năng lượng từ tên việc
       try {
         const inferred = await inferTask(trimmed);
         setApiError(null);
@@ -73,12 +97,15 @@ export const TasksTab: React.FC<TasksTabProps> = ({
       }
     }
     setTaskName('');
+    setAdvStartAt('');
+    setAdvDueAt('');
   };
 
   return (
-    <section className="space-y-4">
-      {/* Box Thêm việc */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 space-y-3">
+    <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-5 space-y-4">
+        {/* Box Thêm việc */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 space-y-3">
         <h2 className="text-sm font-bold text-slate-900">Thêm việc</h2>
 
         <form onSubmit={handleSubmit} className="space-y-2">
@@ -201,6 +228,39 @@ export const TasksTab: React.FC<TasksTabProps> = ({
                   className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs tabular-nums"
                 />
               </div>
+              <div className="col-span-2">
+                <label htmlFor="adv-start-at" className="text-[11px] text-slate-500 block mb-1">
+                  Ngày giờ bắt đầu
+                </label>
+                <input
+                  id="adv-start-at"
+                  type="datetime-local"
+                  value={advStartAt}
+                  onChange={(e) => {
+                    setAdvStartAt(e.target.value);
+                    if (dateError) setDateError(null);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs tabular-nums bg-white"
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="adv-due-at" className="text-[11px] text-slate-500 block mb-1">
+                  Ngày giờ hết hạn
+                </label>
+                <input
+                  id="adv-due-at"
+                  type="datetime-local"
+                  value={advDueAt}
+                  onChange={(e) => {
+                    setAdvDueAt(e.target.value);
+                    if (dateError) setDateError(null);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs tabular-nums bg-white"
+                />
+              </div>
+              {dateError && (
+                <p className="col-span-2 text-xs text-red-600 font-medium">{dateError}</p>
+              )}
             </div>
           )}
         </div>
@@ -220,8 +280,11 @@ export const TasksTab: React.FC<TasksTabProps> = ({
         </div>
       )}
 
-      {/* Hàng đợi ưu tiên */}
-      <div>
+      </div>
+
+      <div className="lg:col-span-7 space-y-4">
+        {/* Hàng đợi ưu tiên */}
+        <div>
         <div className="flex items-center justify-between mb-2.5 px-0.5">
           <h2 className="text-sm font-bold text-slate-900">Hàng đợi ưu tiên</h2>
           <span className="text-xs text-slate-500 font-medium tabular-nums">
@@ -250,7 +313,7 @@ export const TasksTab: React.FC<TasksTabProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-bold text-slate-900 break-words">{t.name}</div>
                     {/* Đã ẩn chỉ số P = ... theo yêu cầu người dùng */}
-                    <div className="mt-1 text-xs flex items-center gap-1.5">
+                    <div className="mt-1 text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       {t.overdue && (
                         <>
                           <span className="font-semibold text-red-600">Quá hạn</span>
@@ -265,6 +328,16 @@ export const TasksTab: React.FC<TasksTabProps> = ({
                         {isDeferred ? 'Dời sang ngày mai' : 'Đã xếp hôm nay'}
                       </span>
                     </div>
+                    {(t.startAt || t.dueAt) && (
+                      <div className="mt-1 text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                        {t.startAt && <span>Bắt đầu: {formatShortDateTime(t.startAt)}</span>}
+                        {t.dueAt && (
+                          <span className={t.overdue ? 'text-red-600 font-semibold' : ''}>
+                            Hạn: {formatShortDateTime(t.dueAt)}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -299,6 +372,43 @@ export const TasksTab: React.FC<TasksTabProps> = ({
             })}
           </div>
         )}
+      </div>
+
+      {/* Việc chưa tới ngày bắt đầu */}
+      {upcomingTasks.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between mb-2.5 px-0.5">
+            <h2 className="text-sm font-bold text-slate-900">Sắp tới</h2>
+            <span className="text-xs text-slate-500 font-medium tabular-nums">
+              {upcomingTasks.length} việc
+            </span>
+          </div>
+          <div className="space-y-2.5">
+            {upcomingTasks.map((t) => (
+              <div
+                key={t.id}
+                className="p-3.5 rounded-2xl bg-white border border-slate-200/90 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-slate-900 break-words">{t.name}</div>
+                  <div className="mt-1 text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                    {t.startAt && <span>Bắt đầu: {formatShortDateTime(t.startAt)}</span>}
+                    {t.dueAt && <span>Hạn: {formatShortDateTime(t.dueAt)}</span>}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDropTask(t.id)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0"
+                  aria-label={`Xóa ${t.name}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       </div>
     </section>
   );

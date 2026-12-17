@@ -28,6 +28,55 @@ export function formatDaysSummary(days: Weekday[]): string {
   return ordered.join(' · ');
 }
 
+export interface RollingDayInfo {
+  value: Weekday;
+  short: string;
+  label: string;
+  dateStr: string;
+  shortDate: string;
+  offset: number;
+}
+
+export function formatLocalDateStr(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getRollingWeekdays(baseDate = new Date()): RollingDayInfo[] {
+  const result: RollingDayInfo[] = [];
+  for (let offset = -2; offset <= 4; offset++) {
+    const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offset);
+    const weekday = d.getDay() as Weekday;
+    const meta = WEEKDAYS_ORDERED.find((w) => w.value === weekday)!;
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    result.push({
+      value: weekday,
+      short: meta.short,
+      label: meta.label,
+      dateStr: formatLocalDateStr(d),
+      shortDate: `${dd}/${mm}`,
+      offset,
+    });
+  }
+  return result;
+}
+
+export function getDateForWeekday(day: Weekday, baseDate = new Date()): string {
+  const rolling = getRollingWeekdays(baseDate);
+  return rolling.find((r) => r.value === day)?.dateStr ?? formatLocalDateStr(baseDate);
+}
+
+export function formatShortDateTime(isoLocal?: string): string {
+  if (!isoLocal || isoLocal.length < 16) return '';
+  const [, month, day] = isoLocal.slice(0, 10).split('-');
+  const time = isoLocal.slice(11, 16);
+  if (!day || !month) return isoLocal;
+  return `${day}/${month} ${time}`;
+}
+
 export function minsToTime(mins: number): string {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, mins));
   const h = Math.floor(clamped / 60);
@@ -41,9 +90,17 @@ export function timeToMins(str: string): number {
   return h * 60 + m;
 }
 
+export function getCurrentTimeStr(): string {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2, '0');
+  const m = String(now.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
 export function createInitialState(): AppState {
   const todayDay = (new Date().getDay() as Weekday) ?? 3;
   return {
+    useRealTime: true,
     simTime: '10:45',
     selectedDay: todayDay,
     C: 1.0,

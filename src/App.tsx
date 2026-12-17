@@ -20,7 +20,12 @@ import {
   Weekday,
   WeeklyEvent,
 } from './types/taskris';
-import { createInitialState, playGentleChime } from './utils/helpers';
+import {
+  createInitialState,
+  getCurrentTimeStr,
+  getDateForWeekday,
+  playGentleChime,
+} from './utils/helpers';
 import { extendTask, fetchSchedule, sendDeadlineEmail, submitFeedback } from './services/api';
 
 const STORAGE_KEY = 'taskris_app_state_v2';
@@ -53,7 +58,7 @@ function loadInitialState(): AppState {
 const TAB_TITLES: Record<TabId, string> = {
   today: 'Hôm nay',
   tasks: 'Công việc',
-  summary: 'Tổng kết ngày',
+  summary: 'Tổng kết',
   settings: 'Thiết lập',
 };
 
@@ -62,17 +67,29 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [feedbackTaskId, setFeedbackTaskId] = useState<string | null>(null);
 
-  const todayWeekday = (new Date().getDay() as Weekday) ?? 3;
+  const [realTime, setRealTime] = useState<string>(getCurrentTimeStr);
+  const [todayWeekday, setTodayWeekday] = useState<Weekday>(
+    () => (new Date().getDay() as Weekday) ?? 3
+  );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [state]);
+    const syncClock = () => {
+      setRealTime(getCurrentTimeStr());
+      setTodayWeekday((new Date().getDay() as Weekday) ?? 3);
+    };
+    const timer = window.setInterval(syncClock, 10_000);
+    document.addEventListener('visibilitychange', syncClock);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', syncClock);
+    };
+  }, []);
 
-  // --- Lịch do backend Python tính (POST /api/schedule) mỗi khi dữ liệu thay đổi ---
+  const effectiveState: AppState = state.useRealTime
+    ? { ...state, simTime: realTime }
+    : state;
+
+  // --- Lịch do backend tính (POST /api/schedule) mỗi khi dữ liệu hoặc giờ thay đổi ---
   const [schedule, setSchedule] = useState<ScheduleResult | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [handledKeys, setHandledKeys] = useState<string[]>([]);
@@ -80,7 +97,7 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchSchedule(state, handledKeys)
+    fetchSchedule(effectiveState, handledKeys)
       .then((res) => {
         if (cancelled) return;
         setSchedule(res);
@@ -92,7 +109,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [state, handledKeys]);
+  }, [state, realTime, handledKeys]);
 
   // Việc đã qua 3/4 thời gian: backend tính, frontend chỉ hiển thị hộp thoại
   const dueSoon = schedule?.dueSoon ?? null;
@@ -124,7 +141,7 @@ export default function App() {
     if (!dueSoon) return;
     const { taskId, endMins } = dueSoon;
     try {
-      const res = await extendTask(state, taskId, minutes);
+      const res = await extendTask(effectiveState, taskId, minutes);
       mergeTasks(res.tasks);
       setHandledKeys((prev) => [...prev, `${taskId}:${endMins}`]);
     } catch (err) {
@@ -139,8 +156,16 @@ export default function App() {
 
   const selectedFeedbackTask = state.tasks.find((t) => t.id === feedbackTaskId);
 
+  const handleToggleRealTime = () => {
+    setRealTime(getCurrentTimeStr());
+    setState((prev) => ({
+      ...prev,
+      useRealTime: !prev.useRealTime,
+    }));
+  };
+
   const handleSetSimTime = (time: string) => {
-    setState((prev) => ({ ...prev, simTime: time }));
+    setState((prev) => ({ ...prev, useRealTime: false, simTime: time }));
     if (time === '22:00') {
       if (state.soundEnabled) playGentleChime();
       setActiveTab('summary');
@@ -165,31 +190,31 @@ export default function App() {
   };
 
   const handleSaveWeeklyEvent = (event: Omit<WeeklyEvent, 'id'>, editId?: string) => {
+    const newId = editId ?? `w_${Date.now()}`;
+    const savedEvent: WeeklyEvent = { ...event, id: newId };
     setState((prev) => {
       if (editId) {
         return {
           ...prev,
-          weeklyEvents: prev.weeklyEvents.map((ev) =>
-            ev.id === editId ? { ...event, id: editId } : ev
-          ),
+          weeklyEvents: prev.weeklyEvents.map((ev) => (ev.id === editId ? savedEvent : ev)),
         };
       }
       return {
         ...prev,
-        weeklyEvents: [
-          ...prev.weeklyEvents,
-          { ...event, id: `w_${Date.now()}` },
-        ],
+        weeklyEvents: [...prev.weeklyEvents, savedEvent],
       };
     });
   };
 
   const handleToggleWeeklyEnabled = (id: string) => {
+    let updatedEv: WeeklyEvent | undefined;
     setState((prev) => ({
       ...prev,
-      weeklyEvents: prev.weeklyEvents.map((ev) =>
-        ev.id === id ? { ...ev, enabled: !ev.enabled } : ev
-      ),
+      weeklyEvents: prev.weeklyEvents.map((ev) => {
+        if (ev.id !== id) return ev;
+        updatedEv = { ...ev, enabled: !ev.enabled };
+        return updatedEv;
+      }),
     }));
   };
 
@@ -206,19 +231,17 @@ export default function App() {
     end: number,
     location: string
   ) => {
+    const newEv = {
+      id: `o_${Date.now()}`,
+      name,
+      day: state.selectedDay,
+      start,
+      end,
+      location,
+    };
     setState((prev) => ({
       ...prev,
-      oneOffEvents: [
-        ...prev.oneOffEvents,
-        {
-          id: `o_${Date.now()}`,
-          name,
-          day: prev.selectedDay,
-          start,
-          end,
-          location,
-        },
-      ],
+      oneOffEvents: [...prev.oneOffEvents, { ...newEv, day: prev.selectedDay }],
     }));
   };
 
@@ -228,22 +251,24 @@ export default function App() {
     I: number;
     E: number;
     U: number;
+    startAt?: string;
+    dueAt?: string;
   }) => {
+    const newTask: Task = {
+      id: `t_${Date.now()}`,
+      name: taskInput.name,
+      D: taskInput.D,
+      I: taskInput.I,
+      E: taskInput.E,
+      U: taskInput.U,
+      overdue: false,
+      done: false,
+      ...(taskInput.startAt ? { startAt: taskInput.startAt } : {}),
+      ...(taskInput.dueAt ? { dueAt: taskInput.dueAt } : {}),
+    };
     setState((prev) => ({
       ...prev,
-      tasks: [
-        ...prev.tasks,
-        {
-          id: `t_${Date.now()}`,
-          name: taskInput.name,
-          D: taskInput.D,
-          I: taskInput.I,
-          E: taskInput.E,
-          U: taskInput.U,
-          overdue: false,
-          done: false,
-        },
-      ],
+      tasks: [...prev.tasks, newTask],
     }));
   };
 
@@ -257,13 +282,20 @@ export default function App() {
   const handleSubmitFeedback = async (type: FeedbackType) => {
     if (!feedbackTaskId) return;
     const taskId = feedbackTaskId;
+    const completedDay = state.selectedDay;
+    const completedDate = getDateForWeekday(completedDay);
     setFeedbackTaskId(null);
     try {
-      // Backend Python cập nhật hệ số C và thời lượng/trạng thái việc
-      const res = await submitFeedback(state, taskId, type);
+      const res = await submitFeedback(effectiveState, taskId, type);
       if (state.soundEnabled) playGentleChime();
+      const stampedTasks = res.tasks.map((t) => {
+        if (t.id === taskId && (type === 'exact' || type === 'early')) {
+          return { ...t, completedDay, completedDate };
+        }
+        return t;
+      });
       setState((prev) => ({ ...prev, C: res.C }));
-      mergeTasks(res.tasks);
+      mergeTasks(stampedTasks);
     } catch (err) {
       setApiError((err as Error).message);
     }
@@ -277,108 +309,62 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-dvh w-full bg-slate-100 flex justify-center">
-      {/* Khung ứng dụng mobile màn hình dọc toàn phần (không viền điện thoại) */}
-      <div className="w-full sm:max-w-[460px] min-h-dvh bg-[#f8fafc] sm:border-x sm:border-slate-200 flex flex-col relative">
-        {/* Top App Bar gọn nhẹ */}
-        <header className="sticky top-0 z-30 h-14 px-4 bg-white/95 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm shrink-0">
-              T
+    <div className="min-h-dvh w-full bg-[#f8fafc] flex flex-col">
+      {/* Thanh điều hướng Web trên cùng */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shrink-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-6 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center text-sm shrink-0">
+                T
+              </div>
+              <div className="min-w-0">
+                <span className="text-base font-bold text-slate-900 tracking-tight block leading-none">
+                  TASKRIS
+                </span>
+                <span className="text-[11px] text-slate-400 font-medium md:hidden">
+                  {TAB_TITLES[activeTab]}
+                </span>
+              </div>
             </div>
-            <h1 className="text-base font-bold text-slate-900 truncate">
-              {TAB_TITLES[activeTab]}
-            </h1>
+
+            <nav
+              aria-label="Điều hướng chính"
+              className="hidden md:flex items-center gap-1"
+            >
+              {navItems.map(({ id, label, Icon }) => {
+                const isActive = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${
+                      isActive
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={isActive ? 2.3 : 1.9} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          <span className="text-xs font-semibold text-blue-700 tabular-nums shrink-0">
-            C = {state.C.toFixed(2)}
-          </span>
-        </header>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-100 text-xs font-semibold text-blue-700 tabular-nums shrink-0">
+              C = {state.C.toFixed(2)}
+            </span>
+          </div>
+        </div>
 
-        {/* Nội dung chính */}
-        <main className="flex-1 p-4 pb-24">
-          {apiError && (
-            <div
-              role="alert"
-              className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
-            >
-              {apiError}
-            </div>
-          )}
-
-          {!schedule && activeTab !== 'settings' && (
-            <p className="text-xs text-slate-500 text-center py-10">
-              {apiError ? 'Chưa tải được lịch từ backend.' : 'Đang tải lịch từ backend…'}
-            </p>
-          )}
-
-          {schedule && activeTab === 'today' && (
-            <TodayTab
-              state={state}
-              schedule={schedule}
-              todayWeekday={todayWeekday}
-              onSelectDay={handleSelectDay}
-              onSetSimTime={handleSetSimTime}
-              onToggleCancelFixed={handleToggleCancelFixed}
-              onOpenFeedback={setFeedbackTaskId}
-              onGoToSummary={() => setActiveTab('summary')}
-              onGoToSettings={() => setActiveTab('settings')}
-            />
-          )}
-
-          {schedule && activeTab === 'tasks' && (
-            <TasksTab
-              state={state}
-              schedule={schedule}
-              onAddTask={handleAddTask}
-              onDropTask={handleDropTask}
-              onOpenFeedback={setFeedbackTaskId}
-            />
-          )}
-
-          {schedule && activeTab === 'summary' && <SummaryTab state={state} schedule={schedule} />}
-
-          {activeTab === 'settings' && (
-            <SettingsTab
-              state={state}
-              onResetC={() => setState((prev) => ({ ...prev, C: 1.0 }))}
-              onChangeDebtLimit={(limit) =>
-                setState((prev) => ({ ...prev, debtLimit: limit }))
-              }
-              onToggleGate={() =>
-                setState((prev) => ({
-                  ...prev,
-                  energyGateEnabled: !prev.energyGateEnabled,
-                }))
-              }
-              onToggleSound={() =>
-                setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
-              }
-              onToggleEmail={() =>
-                setState((prev) => ({
-                  ...prev,
-                  emailRemindersEnabled: !prev.emailRemindersEnabled,
-                }))
-              }
-              onChangeEmail={(email) =>
-                setState((prev) => ({ ...prev, notifyEmail: email }))
-              }
-              onSaveWeeklyEvent={handleSaveWeeklyEvent}
-              onToggleWeeklyEnabled={handleToggleWeeklyEnabled}
-              onDeleteWeeklyEvent={handleDeleteWeeklyEvent}
-              onAddEmergencyEvent={handleAddEmergencyEvent}
-              onResetDemoData={() => {
-                const fresh = createInitialState();
-                setState(fresh);
-                setActiveTab('today');
-              }}
-            />
-          )}
-        </main>
-
-        {/* Bottom Navigation Bar cố định 4 tab */}
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full sm:max-w-[460px] z-40 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 items-center select-none">
+        {/* Tab bar trên màn hình hẹp */}
+        <nav
+          aria-label="Điều hướng màn hình nhỏ"
+          className="md:hidden border-t border-slate-100 grid grid-cols-4 px-2"
+        >
           {navItems.map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
             return (
@@ -386,28 +372,108 @@ export default function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`h-full flex flex-col items-center justify-center gap-1 transition-colors ${
-                  isActive ? 'text-blue-600' : 'text-slate-400 hover:text-slate-700'
+                className={`py-2.5 flex items-center justify-center gap-1.5 text-xs border-b-2 transition-colors ${
+                  isActive
+                    ? 'border-blue-600 text-blue-600 font-bold'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 font-medium'
                 }`}
               >
-                <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.9} />
-                <span
-                  className={`text-[11px] leading-none whitespace-nowrap ${
-                    isActive ? 'font-bold' : 'font-medium'
-                  }`}
-                >
-                  {label}
-                </span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{label}</span>
               </button>
             );
           })}
         </nav>
-      </div>
+      </header>
 
-      {/* Hỏi gia hạn khi việc sắp hết giờ */}
+      {/* Nội dung chính dạng Web */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        {apiError && (
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
+          >
+            {apiError}
+          </div>
+        )}
+
+        {!schedule && activeTab !== 'settings' && (
+          <p className="text-xs text-slate-500 text-center py-12">
+            {apiError ? 'Chưa tải được lịch từ máy chủ.' : 'Đang tải lịch…'}
+          </p>
+        )}
+
+        {schedule && activeTab === 'today' && (
+          <TodayTab
+            state={effectiveState}
+            schedule={schedule}
+            todayWeekday={todayWeekday}
+            onSelectDay={handleSelectDay}
+            onToggleRealTime={handleToggleRealTime}
+            onSetSimTime={handleSetSimTime}
+            onToggleCancelFixed={handleToggleCancelFixed}
+            onOpenFeedback={setFeedbackTaskId}
+            onGoToSummary={() => setActiveTab('summary')}
+            onGoToSettings={() => setActiveTab('settings')}
+          />
+        )}
+
+        {schedule && activeTab === 'tasks' && (
+          <TasksTab
+            state={effectiveState}
+            schedule={schedule}
+            onAddTask={handleAddTask}
+            onDropTask={handleDropTask}
+            onOpenFeedback={setFeedbackTaskId}
+          />
+        )}
+
+        {schedule && activeTab === 'summary' && (
+          <SummaryTab state={effectiveState} schedule={schedule} />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsTab
+            state={state}
+            onResetC={() => setState((prev) => ({ ...prev, C: 1.0 }))}
+            onChangeDebtLimit={(limit) =>
+              setState((prev) => ({ ...prev, debtLimit: limit }))
+            }
+            onToggleGate={() =>
+              setState((prev) => ({
+                ...prev,
+                energyGateEnabled: !prev.energyGateEnabled,
+              }))
+            }
+            onToggleSound={() =>
+              setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+            }
+            onToggleEmail={() =>
+              setState((prev) => ({
+                ...prev,
+                emailRemindersEnabled: !prev.emailRemindersEnabled,
+              }))
+            }
+            onChangeEmail={(email) =>
+              setState((prev) => ({ ...prev, notifyEmail: email }))
+            }
+            onSaveWeeklyEvent={handleSaveWeeklyEvent}
+            onToggleWeeklyEnabled={handleToggleWeeklyEnabled}
+            onDeleteWeeklyEvent={handleDeleteWeeklyEvent}
+            onAddEmergencyEvent={handleAddEmergencyEvent}
+            onResetDemoData={() => {
+              const fresh = createInitialState();
+              setState(fresh);
+              setActiveTab('today');
+            }}
+          />
+        )}
+      </main>
+
+      {/* Hộp thoại gia hạn khi việc sắp hết giờ */}
       <DeadlineModal info={dueSoon} onExtend={handleExtendDeadline} onOnTime={handleOnTime} />
 
-      {/* Bottom Sheet phản hồi tiến độ */}
+      {/* Hộp thoại phản hồi tiến độ */}
       <FeedbackModal
         taskName={selectedFeedbackTask?.name ?? null}
         onSubmit={handleSubmitFeedback}

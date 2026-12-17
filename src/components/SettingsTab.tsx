@@ -51,7 +51,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-5 space-y-4">
       {/* Tham số hệ thống */}
       <section className="bg-white p-4 rounded-2xl border border-slate-200/90 space-y-1">
         <h2 className="text-sm font-bold text-slate-900 mb-2">Tham số lập lịch</h2>
@@ -195,32 +196,35 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </section>
 
-      {/* Lịch cố định hằng tuần được tích hợp trực tiếp trong Thiết lập */}
-      <WeeklyTab
-        state={state}
-        onSaveWeeklyEvent={onSaveWeeklyEvent}
-        onToggleWeeklyEnabled={onToggleWeeklyEnabled}
-        onDeleteWeeklyEvent={onDeleteWeeklyEvent}
-        onAddEmergencyEvent={onAddEmergencyEvent}
-      />
+        {/* Khôi phục dữ liệu mẫu */}
+        <section className="bg-white p-4 rounded-2xl border border-slate-200/90 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-slate-900">Đặt lại dữ liệu mặc định</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Khôi phục danh sách công việc và lịch tuần mẫu ban đầu
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onResetDemoData}
+            className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Khôi phục</span>
+          </button>
+        </section>
+      </div>
 
-      {/* Khôi phục dữ liệu mẫu */}
-      <section className="bg-white p-4 rounded-2xl border border-slate-200/90 flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold text-slate-900">Đặt lại dữ liệu mặc định</p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            Khôi phục danh sách công việc và lịch tuần mẫu ban đầu
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onResetDemoData}
-          className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 shrink-0"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>Khôi phục</span>
-        </button>
-      </section>
+      {/* Lịch cố định hằng tuần */}
+      <div className="lg:col-span-7">
+        <WeeklyTab
+          state={state}
+          onSaveWeeklyEvent={onSaveWeeklyEvent}
+          onToggleWeeklyEnabled={onToggleWeeklyEnabled}
+          onDeleteWeeklyEvent={onDeleteWeeklyEvent}
+          onAddEmergencyEvent={onAddEmergencyEvent}
+        />
+      </div>
     </div>
   );
 };

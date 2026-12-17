@@ -16,14 +16,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-[460px] bg-white rounded-t-3xl p-5 pb-7 space-y-4 shadow-xl animate-sheet-up"
+        className="w-full max-w-md bg-white rounded-2xl p-6 space-y-4 shadow-xl animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto" />
 
         <div className="text-center">
           <h3 className="text-sm font-bold text-slate-900">Phản hồi tiến độ công việc</h3>

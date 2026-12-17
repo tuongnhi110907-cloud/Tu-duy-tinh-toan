@@ -3,7 +3,8 @@ import { AlertTriangle, CheckCircle2, Clock, RotateCcw, Sparkles } from 'lucide-
 import { AppState, Weekday } from '../types/taskris';
 import {
   ScheduleResult,
-  WEEKDAYS_ORDERED,
+  formatShortDateTime,
+  getRollingWeekdays,
   getWeekdayLabel,
   minsToTime,
 } from '../utils/helpers';
@@ -13,6 +14,7 @@ interface TodayTabProps {
   schedule: ScheduleResult;
   todayWeekday: Weekday;
   onSelectDay: (day: Weekday) => void;
+  onToggleRealTime: () => void;
   onSetSimTime: (time: string) => void;
   onToggleCancelFixed: (eventId: string) => void;
   onOpenFeedback: (taskId: string) => void;
@@ -25,6 +27,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
   schedule,
   todayWeekday,
   onSelectDay,
+  onToggleRealTime,
   onSetSimTime,
   onToggleCancelFixed,
   onOpenFeedback,
@@ -39,7 +42,9 @@ export const TodayTab: React.FC<TodayTabProps> = ({
   let bannerStyle = 'bg-emerald-50 border-emerald-200 text-emerald-900';
   let iconStyle = 'bg-emerald-100 text-emerald-700';
   let bannerTitle = 'Lịch trình ổn định';
-  let bannerDesc = `Hiện tại ${state.simTime} — Hệ thống đã tối ưu các khe trống trong ngày.`;
+  let bannerDesc = state.useRealTime
+    ? `Hiện tại ${state.simTime} (giờ thực tế) — Hệ thống đã tối ưu các khe trống trong ngày.`
+    : `Đang giả lập ${state.simTime} — Hệ thống đã tối ưu các khe trống trong ngày.`;
   let BannerIcon = CheckCircle2;
 
   if (isOverloaded) {
@@ -63,74 +68,109 @@ export const TodayTab: React.FC<TodayTabProps> = ({
   }
 
   return (
-    <section className="space-y-4">
-      {/* Thanh giả lập giờ & chọn ngày trong tuần */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-3 space-y-2.5">
+    <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-5 space-y-4">
+        {/* Thanh đồng hồ thực tế / giả lập giờ & chọn ngày trong tuần */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <span>Giả lập giờ</span>
+          <div className="flex items-center gap-2 text-xs font-medium min-w-0">
+            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            {state.useRealTime ? (
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <span>Giờ thực tế</span>
+                <span className="font-bold text-slate-900 tabular-nums">{state.simTime}</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-amber-700">
+                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                <span>Giả lập giờ</span>
+                <span className="font-bold tabular-nums">{state.simTime}</span>
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-            {(['10:45', '21:30', '22:00'] as const).map((time) => {
-              const active = state.simTime === time;
-              return (
-                <button
-                  key={time}
-                  type="button"
-                  onClick={() => onSetSimTime(time)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold tabular-nums transition-colors ${
-                    active
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {time}
-                </button>
-              );
-            })}
-          </div>
+
+          <button
+            type="button"
+            onClick={onToggleRealTime}
+            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
+              state.useRealTime
+                ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
+            }`}
+          >
+            {state.useRealTime ? 'Bật giả lập' : 'Tắt giả lập'}
+          </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-          <label htmlFor="sim-time" className="text-xs text-slate-600 font-medium">
-            Hoặc chọn giờ bất kỳ
-          </label>
-          <input
-            id="sim-time"
-            type="time"
-            value={state.simTime}
-            onChange={(e) => e.target.value && onSetSimTime(e.target.value)}
-            className="min-h-[36px] px-2 rounded-lg border border-slate-200 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
+        {!state.useRealTime && (
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-500 font-medium">Mốc thử nhanh</span>
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                {(['10:45', '21:30', '22:00'] as const).map((time) => {
+                  const active = state.simTime === time;
+                  return (
+                    <button
+                      key={time}
+                      type="button"
+                      onClick={() => onSetSimTime(time)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-semibold tabular-nums transition-colors ${
+                        active
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {time}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-        {/* Bộ chọn ngày trong tuần để xem lịch cố định từng thứ */}
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="sim-time" className="text-xs text-slate-600 font-medium">
+                Hoặc chọn giờ bất kỳ
+              </label>
+              <input
+                id="sim-time"
+                type="time"
+                value={state.simTime}
+                onChange={(e) => e.target.value && onSetSimTime(e.target.value)}
+                className="min-h-[36px] px-2 rounded-lg border border-slate-200 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Bộ chọn ngày trong tuần (bắt đầu từ 2 ngày trước hôm nay) */}
         <div className="grid grid-cols-7 gap-1 pt-1 border-t border-slate-100">
-          {WEEKDAYS_ORDERED.map((d) => {
+          {getRollingWeekdays().map((d) => {
             const isSelected = state.selectedDay === d.value;
-            const isToday = todayWeekday === d.value;
+            const isToday = d.value === todayWeekday;
             return (
               <button
-                key={d.value}
+                key={d.dateStr}
                 type="button"
                 onClick={() => onSelectDay(d.value)}
-                className={`min-h-[40px] rounded-xl text-xs font-semibold flex flex-col items-center justify-center transition-colors ${
+                className={`min-h-[46px] py-1 rounded-xl text-xs font-semibold flex flex-col items-center justify-center transition-colors ${
                   isSelected
                     ? 'bg-blue-600 text-white'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 <span>{d.short}</span>
-                {isToday && (
-                  <span
-                    className={`text-[9px] leading-none mt-0.5 ${
-                      isSelected ? 'text-blue-100' : 'text-blue-600'
-                    }`}
-                  >
-                    Hôm nay
-                  </span>
-                )}
+                <span
+                  className={`text-[9px] leading-none mt-0.5 tabular-nums ${
+                    isSelected
+                      ? 'text-blue-100'
+                      : isToday
+                        ? 'text-blue-600 font-bold'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  {isToday ? 'Hôm nay' : d.shortDate}
+                </span>
               </button>
             );
           })}
@@ -156,8 +196,10 @@ export const TodayTab: React.FC<TodayTabProps> = ({
         </div>
       </div>
 
+      </div>
+
       {/* Thời gian biểu */}
-      <div>
+      <div className="lg:col-span-7">
         <div className="flex items-center justify-between mb-2.5 px-0.5">
           <div>
             <h2 className="text-sm font-bold text-slate-900">
@@ -236,6 +278,16 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                     <div className="text-sm font-bold text-slate-900 mt-0.5 break-words">
                       {item.name}
                     </div>
+                    {(item.startAt || item.dueAt) && (
+                      <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                        {item.startAt && <span>Bắt đầu: {formatShortDateTime(item.startAt)}</span>}
+                        {item.dueAt && (
+                          <span className={isOverdue ? 'text-red-600 font-semibold' : ''}>
+                            Hạn: {formatShortDateTime(item.dueAt)}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"

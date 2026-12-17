@@ -13,13 +13,12 @@ export const DeadlineModal: React.FC<DeadlineModalProps> = ({ info, onExtend, on
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Công việc sắp hết giờ"
     >
-      <div className="w-full sm:max-w-[460px] bg-white rounded-t-3xl p-5 pb-7 space-y-4 shadow-xl animate-sheet-up">
-        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto" />
+      <div className="w-full max-w-md bg-white rounded-2xl p-6 space-y-4 shadow-xl animate-sheet-up">
 
         <div className="flex items-start gap-3">
           <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
